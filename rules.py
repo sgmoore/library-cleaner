@@ -154,8 +154,10 @@ def find_alien_books(db):
         is_non_book = any(len(a) > 65 for a in auths) or any(ALIEN_AUTH_RE.search(a.strip()) for a in auths) or bool(ALIEN_TITLE_RE.search(title))
         if is_non_book:
             aliens.append(('alien', bid, astr, title))
-        elif same_ta or swapped_ta:
+        elif swapped_ta:
             aliens.append(('swapped', bid, astr, title))
+        elif same_ta:
+            aliens.append(('same_ta', bid, astr, title))
     return aliens
 
 
@@ -545,39 +547,40 @@ def _real_img_size(head):
         return best
     return None
 
+def _scan_one_cover(item):
+    bid, ep, has_cov, cpath = item
+    if not ep or not os.path.exists(ep):
+        return None
+    cur_area = 0
+    if has_cov:
+        if not os.path.exists(cpath) or os.path.getsize(cpath) >= 15360:
+            return None
+        with open(cpath, 'rb') as f:
+            dims = _real_img_size(f.read(131072))
+        if not dims or (dims[0] >= 300 and dims[1] >= 450):
+            return None
+        cur_area = dims[0] * dims[1]
+    try:
+        with zipfile.ZipFile(ep) as z:
+            best = None
+            for n in z.namelist():
+                if n.lower().endswith(('.jpg', '.jpeg', '.png')):
+                    with z.open(n) as zf:
+                        d = _real_img_size(zf.read(131072))
+                    if d and d[0] * d[1] > cur_area * 1.5 and d[0] >= 300 and d[1] >= 400:
+                        if not best or d[0] * d[1] > best[1][0] * best[1][1]:
+                            best = (n, d)
+            if best:
+                return (bid, z.read(best[0]))
+    except Exception:
+        pass
+    return None
+
+
 def upgrade_covers_from_epub(db):
-    upgraded = {}
-    for bid in db.all_book_ids():
-        if 'EPUB' not in db.formats(bid):
-            continue
-        ep = db.format_abspath(bid, 'EPUB')
-        if not ep or not os.path.exists(ep) or not zipfile.is_zipfile(ep):
-            continue
-        cpath = os.path.join(os.path.dirname(ep), 'cover.jpg')
-        cur_area = 0
-        if db.field_for('has_cover', bid):
-            if not os.path.exists(cpath) or os.path.getsize(cpath) >= 15360:
-                continue
-            with open(cpath, 'rb') as f:
-                dims = _real_img_size(f.read(131072))
-            if not dims or (dims[0] >= 300 and dims[1] >= 450):
-                continue
-            cur_area = dims[0] * dims[1]
-        try:
-            with zipfile.ZipFile(ep) as z:
-                best = None
-                for n in z.namelist():
-                    if n.lower().endswith(('.jpg', '.jpeg', '.png')):
-                        with z.open(n) as zf:
-                            d = _real_img_size(zf.read(131072))
-                        if d and d[0] * d[1] > cur_area * 1.5 and d[0] >= 300 and d[1] >= 400:
-                            if not best or d[0] * d[1] > best[1][0] * best[1][1]:
-                                best = (n, d)
-                if best:
-                    upgraded[bid] = z.read(best[0])
-        except Exception:
-            pass
-    return upgraded
+    items = [(bid, db.format_abspath(bid, 'EPUB'), bool(db.field_for('has_cover', bid)), os.path.join(os.path.dirname(db.format_abspath(bid, 'EPUB') or ''), 'cover.jpg')) for bid in db.all_book_ids() if 'EPUB' in db.formats(bid)]
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        return dict(r for r in ex.map(_scan_one_cover, items) if r)
 
 
 AMZ_URL_RE = re.compile(

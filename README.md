@@ -5,7 +5,7 @@
 <a id="english"></a>
 ## 🇬🇧 English
 
-**Library Cleaner** is a fast, non-destructive Calibre plugin designed to clean up large ebook libraries, detect duplicates in linear time, fix metadata issues.
+**Library Cleaner** is a fast, non-destructive Calibre plugin designed to clean up large ebook libraries, detect duplicates in linear time, and fix metadata issues.
 
 ### Key Features
 
@@ -15,8 +15,9 @@
 - **Canonical Series Merging & Conflict Detection**: Automatically merges series split by leading articles (`The`/`A`/`An`), accents, case, or hyphens, and flags series with duplicate volume numbers (`series_index`).
 - **Missing Publication Date Recovery**: Restores missing (`0101`) publication dates offline from internal EPUB `.opf` headers, copyright/colophon pages, book summaries, or `(YYYY)` title suffixes, and strips file extensions from ISBN identifiers.
 - **Summary Cleanup & ISBN/ASIN Recycling**: Strips messy Word/HTML stylesheets (`MsoNormal`, `<style>`), clears stub summaries (`< 15` chars), removes trailing store URLs, and recycles valid ISBN-10 / ASIN codes embedded in those URLs into `identifiers`.
-- **HD Cover Upgrade & ZIP Integrity Check**: Replaces missing or low-resolution (`< 300x450 px`) covers with high-resolution cover images embedded inside the book's EPUB, and includes a dedicated progress-tracked ZIP integrity scanner for all EPUB/KEPUB files.
-- **Optional Redundant MOBI/PRC Purge**: Safely removes unencrypted `.mobi` and `.prc` files (checked via PalmDOC header `rec0 + 0x0C`) only when a clean `.epub` source already exists, while strictly preserving `100 %` of Amazon `AZW`/`AZW3` files.
+- **Automatic ZIP Integrity Check & Broken OCR Detection**: Automatically scans internal EPUB/KEPUB archives in parallel during analysis to flag corrupted ZIP files, unreadable OCR scans, and mislabeled languages (`eng` vs `fra`).
+- **Optional HD Cover Upgrade**: Safely replaces missing or low-resolution (`< 300x450 px`) covers with high-resolution cover images embedded inside the book's EPUB when enabled (unchecked by default).
+- **Optional Redundant MOBI/PRC Purge**: Safely removes unencrypted `.mobi` and `.prc` files (checked via PalmDOC header `rec0 + 0x0C`, unchecked by default) only when a clean `.epub` source already exists, while strictly preserving `100 %` of Amazon `AZW`/`AZW3` files.
 - **Fast Duplicate Detection**: Finds exact and fuzzy book/author duplicates in `O(N)` linear time using canonical buckets instead of slow quadratic comparisons.
 
 ### Installation
@@ -27,40 +28,42 @@
 
 ### Safety First
 
-Every destructive action in Calibre automatically creates a timestamped backup (`metadata.db.bak_*`) before writing any changes.
+Every destructive action in Calibre automatically creates a timestamped backup (`metadata.db.bak_*`) and snapshots modified covers before writing any changes. The built-in **Restore Last Backup** button restores `metadata.db`, recovers deleted books/formats from `.caltrash`, and reverts replaced `cover.jpg` files.
 
 ---
 
 <a id="francais"></a>
 ## 🇫🇷 Français
 
-Plugin Calibre d'entretien de bibliothèque : normalisation des titres/auteurs,
-détection dynamique des séries, nettoyage des tags, déduplication.
+Plugin Calibre rapide et non destructif d'entretien de bibliothèque : normalisation des titres et auteurs, déduplication canonique des séries/éditeurs/tags, récupération des dates, contrôle d'intégrité EPUB et détection des doublons en temps linéaire.
 
-## Fonctionnalités
+### Fonctionnalités
+
 - **Nettoyage des résumés & recyclage d'ISBN/ASIN** : purge des feuilles de style Word/HTML sales (`MsoNormal`, `<style>`), suppression des faux résumés (`< 15` car.) et des URLs marchandes en fin de résumé tout en recyclant les ISBN-10 / ASIN valides qu'elles contiennent.
-- **Amélioration des couvertures HD & vérification d'intégrité ZIP** : remplace les couvertures manquantes ou basse résolution (`< 300x450 px`) par l'image haute définition embarquée dans l'EPUB, et ajoute un bouton dédié (avec dialogue d'avertissement et barre de progression) pour contrôler l'intégrité ZIP de tous les EPUB/KEPUB.
+- **Vérification automatique d'intégrité ZIP & détection OCR** : contrôle parallèle de l'intégrité ZIP de tous les EPUB/KEPUB durant l'analyse, détection des scans OCR cassés (avec décodage des entités HTML) et correction hybride des langues (`eng` → `fra`).
+- **Amélioration optionnelle des couvertures HD** : remplace les couvertures manquantes ou basse résolution (`< 300x450 px`) par l'image haute définition embarquée dans l'EPUB (case optionnelle, décochée par défaut).
 - **Purge optionnelle des formats MOBI/PRC redondants** : suppression sécurisée (décochée par défaut) des fichiers `.mobi` et `.prc` non chiffrés (vérification de l'en-tête PalmDOC `rec0 + 0x0C`) uniquement lorsqu'un `.epub` source est déjà présent sur le livre, tout en préservant `100 %` des fichiers Amazon `AZW`/`AZW3`.
 - **Nettoyage intelligent & déduplication des tags** : purge des étiquettes parasites (horodatages ISO, fragments de résumés > 55 car., ISBN/ASIN collés, préfixes `Genre :`/`Cycle :` et tags identiques aux noms d'auteurs) et fusion en `O(N)` des variantes d'accents, casse, tirets et singulier/pluriel (`Thriller` / `Thrillers`).
 - **Fusion canonique des éditeurs & validation des ISBN** : déduplication en `O(N)` des variantes d'éditeurs (`Acme Press` / `Acme Publishing`, `Publisher-A` / `Publisher A`), normalisation et contrôle checksum modulo 10/11 des ISBN-10/13, extraction des ISBN-13 encapsulés et purge des faux ISBN (hashs/IDs internes).
 - **Fusion canonique des séries & détection des conflits de tomes** : regroupement automatique en `O(N)` des séries scindées par une variante d'article initial (`The`/`A`/`An`), d'accent, de casse ou de tiret, et signalement des séries ayant plusieurs livres sur le même numéro de tome (`series_index`).
 - **Restauration des dates de publication** : extraction de l'année réelle depuis l'en-tête `.opf`, les pages de copyright/colophon des EPUB, le résumé (`comments`) ou l'année entre parenthèses dans le titre (`(YYYY)`), ainsi que le nettoyage des extensions de fichiers dans les identifiants ISBN.
-- **Correction automatique des langues** : détection hybride (texte interne EPUB + titre) pour basculer en français (`fra`) les livres mal étiquetés en anglais (`eng`).
-- **Détection des scans OCR cassés** : analyse rapide du texte interne des EPUB (avec décodage des entités HTML) pour signaler les numérisations illisibles.
-- **Normalisation de la casse & détection d'intrus** : correction des noms en majuscules (`Prénom NOM` → `Prénom Nom`) et signalement des fichiers système, administratifs, pages Wikipédia ou notices de couverture.
-- **Déduplication d'auteurs** : fusion canonique des variantes d'accents, casse, inversions `Nom, Prénom` et initiales (`Prénom Nom` ↔ `Prénom Initiale. Nom`).
-- **Titres, auteurs & doublons** : sauvegarde automatique préalable de `metadata.db`,
-  nettoyage des métadonnées et fusion des formats.
-- **Séries & tags** : détection dynamique des séries et unification des étiquettes.
-  de lecture.
+- **Normalisation de la casse & détection d'intrus** : correction des noms en majuscules (`Prénom NOM` → `Prénom Nom`) et signalement des fichiers système, administratifs, pages Wikipédia, notices de couverture ou inversions Titre/Auteur.
+- **Déduplication d'auteurs & de livres en `O(N)`** : fusion canonique des variantes d'accents, casse, inversions `Nom, Prénom` et initiales (`Prénom Nom` ↔ `Prénom Initiale. Nom`), et fusion sécurisée des doublons.
 
-## Installation
-1. Ouvrir Calibre > *Préférences > Extensions > Charger une extension à partir d'un fichier*.
-2. Sélectionner `Library_Cleaner.zip` puis redémarrer Calibre.
+### Installation
 
-## Licence
-Sources du plugin sous licence **MIT** (voir `LICENSE`). L'ensemble combiné
-chargé dans Calibre relève de la **GNU GPL v3**.
+1. Télécharger la dernière archive `Library_Cleaner.zip` depuis la page [Releases](https://github.com).
+2. Ouvrir **Calibre** > *Préférences > Extensions > Charger une extension à partir d'un fichier*.
+3. Sélectionner `Library_Cleaner.zip` puis redémarrer Calibre.
 
-## Crédits
+### Sécurité & Restauration
+
+Chaque nettoyage crée automatiquement une sauvegarde horodatée (`metadata.db.bak_*`) ainsi qu'un instantané des couvertures remplacées. Le bouton **Restaurer le Dernier Backup** rétablit `metadata.db`, replace les dossiers et fichiers supprimés depuis `.caltrash` et restaure les fichiers `cover.jpg` d'origine.
+
+### Licence
+
+Sources du plugin sous licence **MIT** (voir `LICENSE`). L'ensemble combiné chargé dans Calibre relève de la **GNU GPL v3**.
+
+### Crédits
+
 Conçu et développé par **xma** avec l'assistance de **Gemini** (Google).

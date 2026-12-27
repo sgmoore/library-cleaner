@@ -1,9 +1,9 @@
-import glob, os, re, shutil, sqlite3, time
+import glob, html, os, re, shutil, sqlite3, time
 from collections import defaultdict
-from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QTabWidget, QWidget, QTextEdit, QPushButton, QMessageBox, QProgressDialog, Qt
+from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QWidget, QTextEdit, QPushButton, QMessageBox, QProgressDialog, Qt
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
-from calibre_plugins.library_cleaner.rules import BAD_RE, TAG_MAP, JUNK_TAG_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, polish_publishers_and_small_covers, analyze_series_dynamic
+from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, polish_publishers_and_small_covers
 from calibre_plugins.library_cleaner.dedup import find_duplicates, find_author_merges
 
 IS_FR = (get_lang() or '').lower().startswith('fr')
@@ -26,7 +26,7 @@ class LibraryCleanerAction(InterfaceAction):
         QApplication.processEvents()
         try:
             dlg = QDialog(self.gui); dlg.setWindowTitle('Library Cleaner'); dlg.resize(820, 560)
-            lay = QVBoxLayout(dlg); tabs = QTabWidget(); lay.addWidget(tabs)
+            lay = QVBoxLayout(dlg)
             w1 = QWidget(); l1 = QVBoxLayout(w1); log1 = QTextEdit(readOnly=True); l1.addWidget(log1)
             self.chk_cov = QCheckBox(tr('Also replace missing or low-res covers (< 300x450) from EPUB', 'Remplacer aussi les couvertures manquantes ou basse résolution (< 300x450) depuis l\'EPUB'))
             l1.addWidget(self.chk_cov)
@@ -66,8 +66,9 @@ class LibraryCleanerAction(InterfaceAction):
             a_merges = find_author_merges(db)
             preview = [f"{s} -> {d}" for s, d in list(a_merges.items())[:25]] + [f"[{', '.join(a['auths'])}] {a['id']} '{a['raw_t']}' <-> {b['id']} '{b['raw_t']}'" for a, b in pairs[:30]]
             ocr_lines = [f"[{tr('BROKEN OCR', 'OCR CASSÉ')}] {bid} ({astr}) : {t} — {cnt} glitches {ex}" for cnt, bid, astr, t, ex in broken_ocr[:15]]
+            kind_lbl = {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}
             alien_lines = [
-                f"[{tr('NON-BOOK', 'INTRUS') if kind == 'alien' else tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR')}] {bid} ({astr}) : {t}"
+                f"[{kind_lbl.get(kind, kind)}] {bid} ({astr}) : {t}"
                 for kind, bid, astr, t in aliens[:15]
             ]
             cov_state = {'data': None}
@@ -87,12 +88,11 @@ class LibraryCleanerAction(InterfaceAction):
 
             def update_log1():
                 if self.chk_cov.isChecked():
-                    c_map = get_cov_upd()
-                    cov_str_en = f"{len(c_map)}"
-                    cov_str_fr = f"{len(c_map)}"
+                    cov_str_en = "included (on apply)"
+                    cov_str_fr = "incluses (au clic sur Appliquer)"
                 else:
-                    cov_str_en = "on demand"
-                    cov_str_fr = "à la demande"
+                    cov_str_en = "off"
+                    cov_str_fr = "non"
                 mcnt = sum(len(v) for v in mobi_candidates.values()) if self.chk_mobi.isChecked() else 0
                 n_alien = sum(1 for k, _, _, _ in aliens if k == 'alien')
                 n_swap = sum(1 for k, _, _, _ in aliens if k == 'swapped')
@@ -100,11 +100,17 @@ class LibraryCleanerAction(InterfaceAction):
                     f"Titles: {len(t_fix)} | Authors cleaned: {len(a_fix)} | Authors merged: {len(a_merges)} | Duplicate pairs: {len(pairs)} | Non-books: {n_alien} | Swapped T/A: {n_swap} | Broken OCR: {len(broken_ocr)} | Languages: {len(lang_fix)} | Dates: {len(pub_fix)} | Series merged: {len(ser_map)} | Volume conflicts: {len(ser_dups)} | Publishers: {len(pub_clean)} | ISBN: {isbn_fix_cnt + isbn_purge_cnt} | Tags: {len(tags_upd)} | HD Covers: {cov_str_en} | Summaries: {len(comm_upd)} (Recycled IDs: {amz_recycled}) | Redundant MOBI/PRC: {mcnt}",
                     f"Titres : {len(t_fix)} | Auteurs nettoyés : {len(a_fix)} | Auteurs fusionnés : {len(a_merges)} | Paires doublons : {len(pairs)} | Intrus : {n_alien} | Inversions T/A : {n_swap} | OCR cassés : {len(broken_ocr)} | Langues : {len(lang_fix)} | Dates : {len(pub_fix)} | Séries fusionnées : {len(ser_map)} | Conflits tomes : {len(ser_dups)} | Éditeurs : {len(pub_clean)} | ISBN : {isbn_fix_cnt + isbn_purge_cnt} | Tags : {len(tags_upd)} | Couvertures HD : {cov_str_fr} | Résumés : {len(comm_upd)} (IDs recyclés : {amz_recycled}) | MOBI/PRC redondants : {mcnt}",
                 )
-                log1.setPlainText(hdr + "\n\n" + "\n".join(ocr_lines + alien_lines + preview))
+                warn_html = "<br>".join(f"<span style='color:#e06d06;'><b>[WARN]</b></span> {html.escape(x)}" for x in preview)
+                info_html = "<br>".join(f"<span style='color:#2b7de9;'><b>[INFO]</b></span> {html.escape(x)}" for x in (ocr_lines + alien_lines))
+                sec_w = f"<br><br><b>{tr('Automatic fixes (applied on click):', 'Corrections automatiques (appliquées au clic) :')}</b><br>{warn_html}" if warn_html else ""
+                sec_i = f"<br><br><b>{tr('Manual alerts (read-only):', 'Alertes manuelles (lecture seule) :')}</b><br>{info_html}" if info_html else ""
+                log1.setHtml(f"<div><b>{html.escape(hdr)}</b>{sec_w}{sec_i}</div>")
             self.chk_cov.toggled.connect(update_log1)
             self.chk_mobi.toggled.connect(update_log1); update_log1()
-            b1 = QPushButton(tr('1. Back Up and Apply Full Library Cleanup', '1. Sauvegarder et Appliquer le Nettoyage Intégral')); l1.addWidget(b1)
-            b_rest = QPushButton(tr('Restore Last Backup (DB + Trash Folders)', 'Restaurer le Dernier Backup (Base + Dossiers Corbeille)'))
+            b1 = QPushButton(tr('Back Up and Apply Full Library Cleanup', 'Sauvegarder et Appliquer le Nettoyage Intégral')); l1.addWidget(b1)
+            _ld0 = getattr(db, 'library_path', None) or db.backend.library_path
+            b_rest = QPushButton(tr('Restore Last Backup (DB + Trash + Covers)', 'Restaurer le Dernier Backup (Base + Corbeille + Couvertures)'))
+            b_rest.setEnabled(bool(glob.glob(os.path.join(_ld0, 'metadata.db.bak_[0-9]*'))))
             l1.addWidget(b_rest)
             def restore_last_bak():
                 lib_dir = getattr(db, 'library_path', None) or db.backend.library_path
@@ -120,6 +126,8 @@ class LibraryCleanerAction(InterfaceAction):
                 )
                 if ans != QMessageBox.StandardButton.Yes:
                     return
+                p_rest = QProgressDialog(tr('1/3 Restoring metadata.db...', '1/3 Restauration de metadata.db...'), None, 0, 3, dlg)
+                p_rest.setWindowTitle('Library Cleaner'); p_rest.setWindowModality(Qt.WindowModality.WindowModal); p_rest.setMinimumDuration(0); p_rest.setValue(0); p_rest.show(); QApplication.processEvents()
                 try:
                     db.close()
                 except Exception:
@@ -129,6 +137,7 @@ class LibraryCleanerAction(InterfaceAction):
                     if os.path.exists(target_db + suf):
                         os.remove(target_db + suf)
                 shutil.copy2(last_bak, target_db)
+                p_rest.setValue(1); p_rest.setLabelText(tr('2/3 Recovering books and formats from .caltrash...', '2/3 Récupération des livres et formats depuis .caltrash...')); QApplication.processEvents()
                 con = sqlite3.connect(os.path.join(lib_dir, 'metadata.db'))
                 trash_b = os.path.join(lib_dir, '.caltrash', 'b')
                 trash_f = os.path.join(lib_dir, '.caltrash', 'f')
@@ -172,75 +181,98 @@ class LibraryCleanerAction(InterfaceAction):
                                     shutil.move(src_f, dest_file)
                                     restored += 1
                                     break
-                con.close()
+                p_rest.setValue(2); p_rest.setLabelText(tr('3/3 Restoring original covers...', '3/3 Restauration des couvertures...')); QApplication.processEvents()
+                ts_bak = os.path.basename(last_bak).split('_')[-1]
+                cov_bak_dir = os.path.join(lib_dir, f'.library_cleaner_cov_{ts_bak}')
+                if os.path.isdir(cov_bak_dir):
+                    for fn in os.listdir(cov_bak_dir):
+                        if fn.endswith('.jpg') and fn[:-4].isdigit():
+                            rel_c = con.execute('SELECT path FROM books WHERE id=?', (int(fn[:-4]),)).fetchone()
+                            if rel_c:
+                                dst_c = os.path.join(lib_dir, rel_c[0], 'cover.jpg')
+                                os.makedirs(os.path.dirname(dst_c), exist_ok=True)
+                                shutil.copy2(os.path.join(cov_bak_dir, fn), dst_c)
+                                restored += 1
+                    created_txt = os.path.join(cov_bak_dir, 'created.txt')
+                    if os.path.isfile(created_txt):
+                        for line in open(created_txt, encoding='utf-8'):
+                            if line.strip().isdigit():
+                                rel_c = con.execute('SELECT path FROM books WHERE id=?', (int(line.strip()),)).fetchone()
+                                if rel_c:
+                                    dst_c = os.path.join(lib_dir, rel_c[0], 'cover.jpg')
+                                    if os.path.exists(dst_c): os.remove(dst_c)
+                con.close(); p_rest.setValue(3); QApplication.processEvents(); p_rest.close()
                 QMessageBox.information(dlg, 'Library Cleaner', tr(f'Backup restored ({restored} items recovered). Calibre will now restart.', f'Backup restauré ({restored} éléments replacés). Calibre va redémarrer.'))
                 dlg.accept()
                 self.gui.quit(restart=True)
             b_rest.clicked.connect(restore_last_bak)
             def run1():
-                _lib = getattr(db, 'library_path', None) or db.backend.library_path
-                _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db'))
-                _bak_dst = sqlite3.connect(os.path.join(_lib, f'metadata.db.bak_{int(time.time())}'))
+                p_apply = QProgressDialog(tr('1/4 Creating database backup...', '1/4 Sauvegarde de la base de données...'), None, 0, 4, dlg)
+                p_apply.setWindowTitle('Library Cleaner'); p_apply.setWindowModality(Qt.WindowModality.WindowModal); p_apply.setMinimumDuration(0); p_apply.setValue(0); p_apply.show(); QApplication.processEvents()
                 try:
-                    _bak_src.backup(_bak_dst)
+                    _lib = getattr(db, 'library_path', None) or db.backend.library_path
+                    _ts = int(time.time())
+                    _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db'))
+                    _bak_dst = sqlite3.connect(os.path.join(_lib, f'metadata.db.bak_{_ts}'))
+                    try:
+                        _bak_src.backup(_bak_dst)
+                    finally:
+                        _bak_dst.close()
+                        _bak_src.close()
+                    p_apply.setValue(1); p_apply.setLabelText(tr('2/4 Updating metadata fields...', '2/4 Mise à jour des métadonnées...')); QApplication.processEvents()
+                    for fld, data in [('title', t_fix), ('languages', lang_fix), ('pubdate', pub_fix), ('series', ser_upd), ('publisher', pub_clean), ('identifiers', isbn_upd), ('tags', tags_upd), ('comments', comm_upd), ('identifiers', amz_id_upd), ('identifiers', id_fix)]:
+                        if data: db.set_field(fld, data)
+                    p_apply.setValue(2); p_apply.setLabelText(tr('3/4 Processing HD covers and formats...', '3/4 Traitement des couvertures HD et formats...')); QApplication.processEvents()
+                    if self.chk_cov.isChecked():
+                        c_map = get_cov_upd()
+                        if c_map:
+                            _cov_dir = os.path.join(_lib, f'.library_cleaner_cov_{_ts}')
+                            os.makedirs(_cov_dir, exist_ok=True)
+                            _created = []
+                            for _bid in c_map:
+                                _rel = db.field_for('path', _bid)
+                                if _rel:
+                                    _cur_cov = os.path.join(_lib, _rel, 'cover.jpg')
+                                    if os.path.isfile(_cur_cov): shutil.copy2(_cur_cov, os.path.join(_cov_dir, f'{_bid}.jpg'))
+                                    else: _created.append(str(_bid))
+                            if _created: open(os.path.join(_cov_dir, 'created.txt'), 'w', encoding='utf-8').write('\n'.join(_created))
+                            db.set_cover(c_map)
+                    if self.chk_mobi.isChecked() and mobi_candidates: db.remove_formats(mobi_candidates)
+                    p_apply.setValue(3); p_apply.setLabelText(tr('4/4 Merging authors and duplicates...', '4/4 Fusion des auteurs et doublons...')); QApplication.processEvents()
+                    if a_merges:
+                        for bid in db.all_book_ids():
+                            cur = a_fix.get(bid, db.field_for('authors', bid))
+                            nxt = tuple(dict.fromkeys(a_merges.get(a, a) for a in cur))
+                            if nxt != db.field_for('authors', bid): a_fix[bid] = nxt
+                    if a_fix: db.set_field('authors', a_fix)
+                    parent = {b['id']: b['id'] for b in books}
+                    def find(x):
+                        while parent[x] != x: parent[x] = parent[parent[x]]; x = parent[x]
+                        return x
+                    for a, b in pairs:
+                        ra, rb = find(a['id']), find(b['id'])
+                        if ra != rb: parent[ra] = rb
+                    clusters = defaultdict(list)
+                    for b in books: clusters[find(b['id'])].append(b)
+                    to_del = set()
+                    for grp in clusters.values():
+                        if len(grp) <= 1: continue
+                        grp.sort(key=lambda x: (not (len(x['auths'])==1 and BAD_RE.match(x['auths'][0])), not is_mono_pseudo(x['auths'], acounts), max((acounts[a] for a in x['auths']), default=0), 'KEPUB' in x['fmts'], x['raw_t'] != strip_accents(x['raw_t']), len(x['fmts']), -x['id']), reverse=True)
+                        keep = grp[0]['id']
+                        for dup in grp[1:]:
+                            for fmt in db.formats(dup['id']):
+                                if fmt not in db.formats(keep): db.add_format(keep, fmt, db.format(dup['id'], fmt, as_file=True), run_hooks=False)
+                            to_del.add(dup['id'])
+                    if to_del: db.remove_books(to_del)
+                    p_apply.setValue(4); QApplication.processEvents()
                 finally:
-                    _bak_dst.close()
-                    _bak_src.close()
-                for fld, data in [('title', t_fix), ('languages', lang_fix), ('pubdate', pub_fix), ('series', ser_upd), ('publisher', pub_clean), ('identifiers', isbn_upd), ('tags', tags_upd), ('comments', comm_upd), ('identifiers', amz_id_upd), ('identifiers', id_fix)]:
-                    if data: db.set_field(fld, data)
-                if self.chk_cov.isChecked():
-                    c_map = get_cov_upd()
-                    if c_map: db.set_cover(c_map)
-                if self.chk_mobi.isChecked() and mobi_candidates: db.remove_formats(mobi_candidates)
-                if a_merges:
-                    for bid in db.all_book_ids():
-                        cur = a_fix.get(bid, db.field_for('authors', bid))
-                        nxt = tuple(dict.fromkeys(a_merges.get(a, a) for a in cur))
-                        if nxt != db.field_for('authors', bid): a_fix[bid] = nxt
-                if a_fix: db.set_field('authors', a_fix)
-                parent = {b['id']: b['id'] for b in books}
-                def find(x):
-                    while parent[x] != x: parent[x] = parent[parent[x]]; x = parent[x]
-                    return x
-                for a, b in pairs:
-                    ra, rb = find(a['id']), find(b['id'])
-                    if ra != rb: parent[ra] = rb
-                clusters = defaultdict(list)
-                for b in books: clusters[find(b['id'])].append(b)
-                to_del = set()
-                for grp in clusters.values():
-                    if len(grp) <= 1: continue
-                    grp.sort(key=lambda x: (not (len(x['auths'])==1 and BAD_RE.match(x['auths'][0])), not is_mono_pseudo(x['auths'], acounts), max((acounts[a] for a in x['auths']), default=0), 'KEPUB' in x['fmts'], x['raw_t'] != strip_accents(x['raw_t']), len(x['fmts']), -x['id']), reverse=True)
-                    keep = grp[0]['id']
-                    for dup in grp[1:]:
-                        for fmt in db.formats(dup['id']):
-                            if fmt not in db.formats(keep): db.add_format(keep, fmt, db.format(dup['id'], fmt, as_file=True), run_hooks=False)
-                        to_del.add(dup['id'])
-                if to_del: db.remove_books(to_del)
+                    p_apply.close()
                 self.gui.library_view.model().refresh()
-                QMessageBox.information(dlg, 'Library Cleaner', tr(f"Done (backup created): {len(t_fix)} titles, {len(a_fix)} authors, {len(to_del)} duplicates merged!", f"Terminé (backup créé) : {len(t_fix)} titres, {len(a_fix)} auteurs, {len(to_del)} doublons fusionnés !"))
-            dlg.accept()
-            b1.clicked.connect(run1); tabs.addTab(w1, tr('1. Titles, Authors and Duplicates', '1. Titres, Auteurs et Doublons'))
-            w2 = QWidget(); l2 = QVBoxLayout(w2); log2 = QTextEdit(readOnly=True); l2.addWidget(log2)
-            s_fix = analyze_series_dynamic(db); tag_fix = {}
-            for bid in db.all_book_ids():
-                tags = db.field_for('tags', bid)
-                if tags:
-                    nt, seen = [], set()
-                    for tg in tags:
-                        ts = tg.strip()
-                        if ts and not JUNK_TAG_RE.match(ts) and TAG_MAP.get(ts.lower(), ts).lower() not in seen:
-                            mp = TAG_MAP.get(ts.lower(), ts); seen.add(mp.lower()); nt.append(mp)
-                    if tuple(nt) != tags: tag_fix[bid] = tuple(nt)
-            log2.setPlainText(tr(f"Series dynamically detected to clean/unify: {len(s_fix)}\nTag records to sanitize: {len(tag_fix)}", f"Séries détectées dynamiquement à nettoyer/unifier : {len(s_fix)}\nFiches tags à assainir : {len(tag_fix)}"))
-            b2 = QPushButton(tr('2. Unify Series and Sanitize Tags', '2. Unifier les Séries et Assainir les Tags')); l2.addWidget(b2)
-            def run2():
-                if s_fix: db.set_field('series', s_fix)
-                if tag_fix: db.set_field('tags', tag_fix)
-                self.gui.library_view.model().refresh()
-                QMessageBox.information(dlg, 'Library Cleaner', tr(f"{len(s_fix)} series and {len(tag_fix)} tag records sanitized!", f"{len(s_fix)} séries et {len(tag_fix)} fiches tags assainies !"))
-            dlg.accept()
-            b2.clicked.connect(run2); tabs.addTab(w2, tr('2. Series and Tags', '2. Séries et Tags'))
+                _cov_n = len(cov_state['data']) if self.chk_cov.isChecked() and cov_state['data'] else 0
+                QMessageBox.information(dlg, 'Library Cleaner', tr(f"Done (backup created): {len(t_fix)} titles, {len(a_fix)} authors, {len(to_del)} duplicates merged, {_cov_n} HD covers!", f"Terminé (backup créé) : {len(t_fix)} titres, {len(a_fix)} auteurs, {len(to_del)} doublons fusionnés, {_cov_n} couvertures HD !"))
+                dlg.accept()
+            b1.clicked.connect(run1)
+            lay.addWidget(w1)
             dlg.exec()
         finally:
             prog.close()
