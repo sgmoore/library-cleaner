@@ -106,23 +106,28 @@ def find_author_merges(db):
         clean_punct = not bool(re.search(r'[()\[\]{}/\\|<>:;!?*#@$%^&+=]', n))
         not_inverted = (',' not in n) and not (len(t) == 2 and t[-1] in COMMON_FIRST_NAMES and t[0] not in COMMON_FIRST_NAMES)
         spaced_initials = not bool(re.search(r'\.[A-Za-zÀ-ÿ]', n))
+        dotted_initials = not bool(re.search(r'(?:^|\s)[A-Z](?:\s|$)', n))
         has_middle_init = len(t) >= 3 and len(t[0]) >= 3
         return (
             clean_punct,
-            not_inverted and not n.endswith('.'),
-            bool(t and len(t[0]) > 1),
-            has_middle_init,
-            spaced_initials,
-            n != strip_accents(n),
             not n.islower() and not n.isupper(),
+            not_inverted and not n.endswith('.'),
+            not bool(re.search(r'\b[A-Z]{2,3}\b', n)),
+            dotted_initials,
+            spaced_initials,
+            bool(t and len(t[0]) > 1) and cnt >= 2,
+            has_middle_init and cnt >= 2,
+            n != strip_accents(n),
             cnt,
             -aid,
         )
     exact, canon, merges = defaultdict(list), [], {}
     for r in rows:
-        k = tuple(sorted(toks(r[1])))
-        if k:
-            exact[k].append(r)
+        t = toks(r[1])
+        if not t:
+            continue
+        k = (t[-1], tuple(t[:-1])) if ',' not in r[1] else (t[0], tuple(t[1:]))
+        exact[k].append(r)
     for grp in exact.values():
         best = max(grp, key=score)
         canon.append(best)

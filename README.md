@@ -15,10 +15,12 @@
 - **Canonical Series Merging & Conflict Detection**: Automatically merges series split by leading articles (`The`/`A`/`An`), accents, case, or hyphens, and flags series with duplicate volume numbers (`series_index`).
 - **Missing Publication Date Recovery**: Restores missing (`0101`) publication dates offline from internal EPUB `.opf` headers, copyright/colophon pages, book summaries, or `(YYYY)` title suffixes, and strips file extensions from ISBN identifiers.
 - **Summary Cleanup & ISBN/ASIN Recycling**: Strips messy Word/HTML stylesheets (`MsoNormal`, `<style>`), clears stub summaries (`< 15` chars), removes trailing store URLs, and recycles valid ISBN-10 / ASIN codes embedded in those URLs into `identifiers`.
-- **Automatic ZIP Integrity Check & Broken OCR Detection**: Automatically scans internal EPUB/KEPUB archives in parallel during analysis to flag corrupted ZIP files, unreadable OCR scans, and mislabeled languages (`eng` vs `fra`).
+- **Automatic ZIP Integrity Check & Broken OCR Detection**: Automatically scans internal EPUB/KEPUB archives in parallel during analysis to flag corrupted ZIP files, unreadable OCR scans, and mislabeled languages (symmetric `eng` ↔ `fra`).
 - **Optional HD Cover Upgrade**: Safely replaces missing or low-resolution (`< 300x450 px`) covers with high-resolution cover images embedded inside the book's EPUB when enabled (unchecked by default).
 - **Optional Redundant MOBI/PRC Purge**: Safely removes unencrypted `.mobi` and `.prc` files (checked via PalmDOC header `rec0 + 0x0C`, unchecked by default) only when a clean `.epub` source already exists, while strictly preserving `100 %` of Amazon `AZW`/`AZW3` files.
-- **Fast Duplicate Detection**: Finds exact and fuzzy book/author duplicates in `O(N)` linear time using canonical buckets instead of slow quadratic comparisons.
+- **Interactive Tree Preview & Dry-Run TSV Export**: Inspect every proposed change grouped by category or individual book with tri-state checkboxes, and export a full `.tsv` dry-run audit report before modifying anything.
+- **Fast Duplicate Detection & Author Canonicalization**: Finds exact and fuzzy book/author duplicates in `O(N)` linear time, and merges author initial variants (`J.R.R.` / `J. R. R.`) and given-name order variants without false positives.
+- **Dedicated Plugin Icon**: Includes a custom toolbar badge (`images/icon.png`) so it never collides with Calibre's built-in *Polish books* icon.
 
 ### Installation
 
@@ -40,7 +42,7 @@ Plugin Calibre rapide et non destructif d'entretien de bibliothèque : normalisa
 ### Fonctionnalités
 
 - **Nettoyage des résumés & recyclage d'ISBN/ASIN** : purge des feuilles de style Word/HTML sales (`MsoNormal`, `<style>`), suppression des faux résumés (`< 15` car.) et des URLs marchandes en fin de résumé tout en recyclant les ISBN-10 / ASIN valides qu'elles contiennent.
-- **Vérification automatique d'intégrité ZIP & détection OCR** : contrôle parallèle de l'intégrité ZIP de tous les EPUB/KEPUB durant l'analyse, détection des scans OCR cassés (avec décodage des entités HTML) et correction hybride des langues (`eng` → `fra`).
+- **Vérification automatique d'intégrité ZIP & détection OCR** : contrôle parallèle de l'intégrité ZIP de tous les EPUB/KEPUB durant l'analyse, détection des scans OCR cassés (avec décodage des entités HTML) et correction hybride des langues (symétrique `eng` ↔ `fra`).
 - **Amélioration optionnelle des couvertures HD** : remplace les couvertures manquantes ou basse résolution (`< 300x450 px`) par l'image haute définition embarquée dans l'EPUB (case optionnelle, décochée par défaut).
 - **Purge optionnelle des formats MOBI/PRC redondants** : suppression sécurisée (décochée par défaut) des fichiers `.mobi` et `.prc` non chiffrés (vérification de l'en-tête PalmDOC `rec0 + 0x0C`) uniquement lorsqu'un `.epub` source est déjà présent sur le livre, tout en préservant `100 %` des fichiers Amazon `AZW`/`AZW3`.
 - **Nettoyage intelligent & déduplication des tags** : purge des étiquettes parasites (horodatages ISO, fragments de résumés > 55 car., ISBN/ASIN collés, préfixes `Genre :`/`Cycle :` et tags identiques aux noms d'auteurs) et fusion en `O(N)` des variantes d'accents, casse, tirets et singulier/pluriel (`Thriller` / `Thrillers`).
@@ -48,7 +50,9 @@ Plugin Calibre rapide et non destructif d'entretien de bibliothèque : normalisa
 - **Fusion canonique des séries & détection des conflits de tomes** : regroupement automatique en `O(N)` des séries scindées par une variante d'article initial (`The`/`A`/`An`), d'accent, de casse ou de tiret, et signalement des séries ayant plusieurs livres sur le même numéro de tome (`series_index`).
 - **Restauration des dates de publication** : extraction de l'année réelle depuis l'en-tête `.opf`, les pages de copyright/colophon des EPUB, le résumé (`comments`) ou l'année entre parenthèses dans le titre (`(YYYY)`), ainsi que le nettoyage des extensions de fichiers dans les identifiants ISBN.
 - **Normalisation de la casse & détection d'intrus** : correction des noms en majuscules (`Prénom NOM` → `Prénom Nom`) et signalement des fichiers système, administratifs, pages Wikipédia, notices de couverture ou inversions Titre/Auteur.
-- **Déduplication d'auteurs & de livres en `O(N)`** : fusion canonique des variantes d'accents, casse, inversions `Nom, Prénom` et initiales (`Prénom Nom` ↔ `Prénom Initiale. Nom`), et fusion sécurisée des doublons.
+- **Aperçu interactif & Export Dry-Run (`.tsv`)** : arbre tri-état dépliable par catégorie et par livre permettant de tout inspecter ou décocher avant application, avec export d'un rapport d'audit complet au format `.tsv`.
+- **Déduplication d'auteurs & de livres en `O(N)`** : fusion canonique des variantes d'accents, casse, inversions `Nom, Prénom`, initiales (`J.R.R.` ↔ `J. R. R.`) et ordre des prénoms, et fusion sécurisée des doublons.
+- **Icône dédiée** : badge propre (`images/icon.png`) évitant toute confusion avec l'icône native *Polir des livres*.
 
 ### Installation
 
