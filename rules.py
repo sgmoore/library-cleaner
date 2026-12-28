@@ -26,10 +26,10 @@ TAG_MAP = {
     'classique': 'Classics', 'classiques': 'Classics', 'classics': 'Classics',
     'cuisine': 'Cooking & Food', 'cooking': 'Cooking & Food', 'cookbook': 'Cooking & Food', 'cookbooks': 'Cooking & Food',
 }
-JUNK_TAG_RE = re.compile(r'^(?:from:|lang:|state:|length:|genre:|diffus\u00e9 par|team\s*alexandriz|alexandriz|dcp|b00k|v4v|gooner|d3ad|nogrp|sanet|mobilism|myanonamouse|libgen|z-?library|retail(?:\s*(?:epub|mobi|azw3?))?|fixed|repack|proper|unproofed|proofed|scanned|converted|non\s*lu|unread|to-?read|currently-?reading|rl\d+|epub|kepub|mobi|azw3?|pdf|ebooks?|ocr|calibre|kindle|kobo|nook|audible|kindle\s+unlimited|nyt\s+bestseller|new\s+york\s+times\s+bestseller|[a-z]{3}\d{6}|french|english|german|spanish|italian|fr$|en$|de$|es$|it$)', re.I)
+JUNK_TAG_RE = re.compile(r'^(?:from:|lang:|state:|length:|genre:|diffus\u00e9 par|team\s*alexandriz|alexandriz|dcp|b00k|v4v|gooner|d3ad|nogrp|sanet|mobilism|myanonamouse|libgen|z-?library|retail(?:\s*(?:epub|mobi|azw3?))?|fixed|repack|proper|unproofed|proofed|scanned|converted|non\s*lu|unread|to-?read|currently-?reading|rl\d+|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|epub|kepub|mobi|azw3?|pdf|ebooks?|ocr|calibre|kindle|kobo|nook|audible|kindle\s+unlimited|nyt\s+bestseller|new\s+york\s+times\s+bestseller|[a-z]{3}\d{6}|french|english|german|spanish|italian|fr$|en$|de$|es$|it$)', re.I)
 ROMAN_RE = re.compile(r'\b(?:xvi?|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)\b', re.I)
-SUFFIX_RE = re.compile(r'(?:\s*\((?:[^()]*(?:roman|nouvelle|r\u00e9cit|essai|thriller|policier|novel|tome|livre|book|part|vol|folio|poche|seuil|grasset|actes\s+sud|corrig|int\u00e9grale|retail|unabridged|\b(?:19|20)\d{2}\b)[^()]*)\))+\s*$|\s*[\s:\-,]+(?:roman|romans|nouvelles?|r\u00e9cit|essai|thriller|policier|a\s+novel|novel|novella|stories|short\s+stories|retail|unabridged|tome\s*\d+|livre\s*\d+|book\s*\d+|part\s*\d+|vol(?:ume)?\.?\s*\d+)\s*$', re.I)
-PREFIX_RE = re.compile(r'^(?:det_|[A-Za-z\u00c0-\u00ff\'\s\.\-]+?\s*-\s*(?:T(?:ome)?|B(?:ook)?)?\s*\d+\s*-\s*|(?:T(?:ome|I)?|Book|Vol\.?)\s*\d*\s*[\-\u2013]\s*|\d+\s*-\s*)(.+)$', re.I)
+SUFFIX_RE = re.compile(r'(?:\s*\((?:[^()]*(?:roman|nouvelle|r\u00e9cit|essai|thriller|policier|novel|tome|livre|book|part|vol|folio|poche|seuil|grasset|actes\s+sud|corrig|int\u00e9grale|retail|unabridged|\b(?:19|20)\d{2}\b)[^()]*)\))+\s*$|(?<!et autres)(?<!and other)\s*(?::\s*|\s+-\s+|,\s*)(?:roman|romans|nouvelles?|r\u00e9cit|essai|thriller|policier|a\s+novel|novel|novella|stories|short\s+stories|retail|unabridged|tome\s*\d+|livre\s*\d+|book\s*\d+|part\s*\d+|vol(?:ume)?\.?\s*\d+)\s*$', re.I)
+PREFIX_RE = re.compile(r'^(?:det_|\d{1,3}-(?:19|20)\d{2}-|[A-Za-z\u00c0-\u00ff\'\s\.\-]+?\s*-\s*(?:T(?:ome)?|B(?:ook)?)?\s*\d+\s*-\s*|(?:T(?:ome|I)?|Book|Vol\.?)\s*\d*\s*[\-\u2013]\s*|\d+\s*-\s*)(.+)$', re.I)
 
 def strip_accents(s):
     return ''.join(c for c in unicodedata.normalize('NFD', s or '') if unicodedata.category(c) != 'Mn')
@@ -54,13 +54,13 @@ def clean_title(t):
     return t
 
 FIRST_NAMES_SWAP = {
-    'jean', 'pierre', 'paul', 'jacques', 'michel', 'andre', 'andree', 'philippe', 'alain', 'bernard',
-    'marie', 'anne', 'sophie', 'claire', 'jeanne', 'francois', 'francoise', 'nicolas', 'laurent', 'eric',
-    'stephane', 'christophe', 'patrick', 'daniel', 'danielle', 'marc', 'luc', 'david', 'thomas', 'julien',
+    'jean', 'pierre', 'jacques', 'michel', 'andre', 'andree', 'philippe', 'alain', 'bernard',
+    'marie', 'anne', 'sophie', 'claire', 'jeanne', 'francoise', 'nicolas', 'eric',
+    'stephane', 'christophe', 'patrick', 'daniel', 'danielle', 'marc', 'luc', 'julien',
     'olivier', 'thierry', 'bruno', 'christian', 'gerard', 'claude', 'henri', 'louis', 'charles', 'robert',
-    'john', 'james', 'william', 'michael', 'richard', 'george', 'edward', 'stephen', 'peter', 'mark',
+    'john', 'james', 'william', 'michael', 'richard', 'edward', 'stephen', 'peter', 'mark',
     'sarah', 'emily', 'anna', 'laura', 'elisabeth', 'elizabeth', 'catherine', 'nathalie', 'isabelle', 'sylvie',
-    'barbara', 'agatha', 'isaac', 'arthur', 'frank', 'herbert', 'philip', 'ray', 'ursula', 'robin', 'terry',
+    'barbara', 'agatha', 'isaac', 'arthur', 'frank', 'philip', 'ursula', 'robin', 'terry',
     'neil', 'douglas', 'dan', 'kim', 'stanley', 'orson', 'scott', 'walter', 'alfred', 'jules', 'victor', 'emile',
     'alexandre', 'georges', 'albert', 'marcel', 'antoine', 'guillaume', 'maxime', 'alexis', 'romain', 'vincent',
     'fouad', 'primo', 'osamu', 'will', 'mohamed', 'nelson', 'candy', 'yann', 'maggie', 'camilla', 'shane',
@@ -70,7 +70,7 @@ def clean_authors(auths):
     out = []
     for a in auths:
         raw_s = html.unescape(a)
-        chunks = re.split(r'\s*[|;]\s*|\s+-\s+|\s+(?:et|and)\s+', raw_s, flags=re.I) if ('|' in raw_s or ';' in raw_s or ' - ' in raw_s or re.search(r'\s+(?:et|and)\s+', raw_s, re.I)) else [raw_s]
+        chunks = re.split(r'\s*[|;]\s*|\s+-\s+|-(?=[A-ZÀ-Ý][a-zà-ÿ]+,)|\s+(?:et|and)\s+', raw_s, flags=re.I) if ('|' in raw_s or ';' in raw_s or ' - ' in raw_s or re.search(r'\s+(?:et|and)\s+', raw_s, re.I)) else [raw_s]
         for part in chunks:
             part = re.sub(r'\s*\((?:Auteur|Traducteur|Dr)\)\s*$', '', part.strip(), flags=re.I)
             part = re.sub(r'\s+de\s+l\'acad\u00e9mie\s+Goncourt$', '', part, flags=re.I)
@@ -80,7 +80,7 @@ def clean_authors(auths):
                 part = part.replace('(', '')
             part = re.sub(r'\b([A-Za-zÀ-ÿ])\.([A-Za-zÀ-ÿ])\.', r'\1. \2.', part).strip()
             words = part.split()
-            if len(words) == 2 and ',' not in part:
+            if len(words) == 2 and ',' not in part and '.' not in words[0] and '-' not in words[0]:
                 w0, w1 = strip_accents(words[0]).lower(), strip_accents(words[1]).lower()
                 if w1 in FIRST_NAMES_SWAP and w0 not in FIRST_NAMES_SWAP and len(w0) >= 3:
                     part = f"{words[1]} {words[0]}"
@@ -121,14 +121,40 @@ ALIEN_TITLE_RE = re.compile(r"\b(accord national|convention collective|d[eé]cre
 
 def clean_author_case(name):
     if not name or len(name) > 45 or "|" in name: return name
+    s = re.sub(r"\s+\.([A-ZÀ-Ý])\.", r" \1.", name.strip())
+    s = re.sub(r"\b([A-ZÀ-Ý])\.([A-ZÀ-Ý])\.", r"\1. \2.", s)
+    s = re.sub(r"\b([A-ZÀ-Ý])\.([A-ZÀ-Ý])\b", r"\1. \2.", s)
     out = []
-    for i, p in enumerate(name.split(" ")):
+    parts = s.split()
+    for i, part in enumerate(parts):
+        subs = re.split(r"([-'])", part)
         fsub = []
-        for tok in re.split(r"([-'])", p):
-            if not tok or tok in ("-", "'") or (len(tok.rstrip(".")) == 1 and tok.isupper()):
+        for si, tok in enumerate(subs):
+            if not tok or tok in ("-", "'"):
                 fsub.append(tok)
-            elif (tok.isupper() or tok.islower()) and len(tok) >= 2 and any(c.isalpha() for c in tok) and not any(c.isdigit() for c in tok):
-                fsub.append(tok.lower() if (i > 0 and tok.lower() in AUTHOR_PARTICLES) else tok.capitalize())
+                continue
+            pre_p = "(" if tok.startswith("(") else ""
+            post_p = ")" if tok.endswith(")") else ""
+            core = tok.strip("()")
+            if len(core) == 1 and core.isalpha():
+                next_is_apos = (si + 1 < len(subs) and subs[si + 1] == "'")
+                prev_is_hyphen = (si > 0 and subs[si - 1] == "-")
+                if next_is_apos:
+                    c2 = 'd' if (core.lower() == 'd' and (i > 0 or ',' in name)) else core.upper()
+                elif prev_is_hyphen:
+                    c2 = core.upper() + "."
+                elif i == 0 and len(parts) >= 3 and core.lower() in {'a', 'à', 'y', 'ô'}:
+                    c2 = core.upper()
+                elif (core.isupper() or (0 < i < len(parts) - 1)) and (i < len(parts) - 1 or len(parts) == 1):
+                    c2 = core.upper() + "."
+                else:
+                    c2 = core
+                fsub.append(pre_p + c2 + post_p)
+            elif len(core) == 2 and core[0].isalpha() and core[1] == ".":
+                fsub.append(pre_p + core[0].upper() + "." + post_p)
+            elif (core.isupper() or core.islower()) and len(core) >= 2 and any(c.isalpha() for c in core) and not any(c.isdigit() for c in core):
+                c2 = core.lower() if (((i > 0 or ',' in name) and core.lower() in AUTHOR_PARTICLES) or (len(parts) >= 4 and core.lower() in {'nos','vos','ses','le','la','les','un','une','et','ou'})) else core.capitalize()
+                fsub.append(pre_p + c2 + post_p)
             else:
                 fsub.append(tok)
         out.append("".join(fsub))
@@ -163,114 +189,95 @@ def find_alien_books(db):
 
 STYLE_RE = re.compile(r"<style[^>]*>.*?</style>", re.I | re.S)
 TAG_HTML_RE = re.compile(r"<[^>]+>")
-OCR_GLITCH_RE = re.compile(r"[A-Za-zÀ-ÿ][~|^`¤§¬¦][A-Za-zÀ-ÿ0-9]|[A-Za-zÀ-ÿ]{2,}[!@#$%*+=][A-Za-zÀ-ÿ]{2,}|[A-Za-zÀ-ÿ]\d[A-Za-zÀ-ÿ]{2,}")
-
-STYLE_RE = re.compile(r"<style[^>]*>.*?</style>", re.I | re.S)
-TAG_HTML_RE = re.compile(r"<[^>]+>")
-OCR_GLITCH_RE = re.compile(r"[A-Za-zÀ-ÿ][~|^`¤§¬¦][A-Za-zÀ-ÿ0-9]|[A-Za-zÀ-ÿ]{2,}[!@#$%*+=][A-Za-zÀ-ÿ]{2,}|[A-Za-zÀ-ÿ]\d[A-Za-zÀ-ÿ]{2,}")
+OCR_GLITCH_RE = re.compile(r"[A-Za-zÀ-ÿ][^`¤§¬¦][A-Za-zÀ-ÿ0-9]|[A-Za-zÀ-ÿ]{2,}[@$%+][A-Za-zÀ-ÿ]{2,}|[A-Za-zÀ-ÿ]\d[A-Za-zÀ-ÿ]{2,}")
 FR_STOP_RE = re.compile(r"\b(le|la|les|des|une|dans|pour|avec|sur|sans|sous|entre|chez|vers|aux|du|au|est|sont|mais|ou|donc|or|ni|car|que|qui|quoi|dont|où|il|elle|ils|elles|nous|vous|je|tu|pas|plus|comme|tout|tous|cette|ces)\b", re.I)
 EN_STOP_RE = re.compile(r"\b(the|of|and|with|from|into|for|about|that|this|have|had|was|were|are|his|her|their|they|she|he|you|not|but|what|which|when|where|who)\b", re.I)
 OPF_DATE_RE = re.compile(r"<dc:date[^>]*>\s*(\d{4})", re.I)
+OPF_LANG_RE = re.compile(r"<dc:language[^>]*>\s*([a-z]{2,3})(?:-[a-z0-9]+)?\s*</dc:language>", re.I)
+LANG_MAP = {"fr": "fra", "fra": "fra", "fre": "fra", "en": "eng", "eng": "eng", "es": "spa", "spa": "spa", "de": "deu", "ger": "deu", "deu": "deu", "it": "ita", "ita": "ita", "pt": "por", "por": "por", "nl": "nld", "dut": "nld", "nld": "nld"}
 COPY_DATE_RE = re.compile(r"(?:©|copyright|d[ée]p[ôo]t\s+l[ée]gal|paru\s+en|[ée]ditions?[^0-9]{0,25})\D{0,15}((?:18|19|20)\d{2})", re.I)
 TITLE_YEAR_RE = re.compile(r"\b((?:18|19|20)\d{2})\b")
 DESC_DATE_RE = re.compile(r"(?:paru\s+en|publi[ée]\s+en|[ée]dition\s+de|copyright|©)\s*((?:18|19|20)\d{2})", re.I)
 
 def _inspect_single_epub(item):
     bid, ep_path, need_lang, need_date = item
-    glitches = []
-    sample = ''
-    yr = None
+    glitches, sample, yr, opf_lang = [], "", None, None
     try:
         with zipfile.ZipFile(ep_path) as z:
             names = z.namelist()
-            htmls = [n for n in names if n.endswith(('html', 'htm', 'xhtml'))]
-            ocr_sample = ''
+            htmls = [n for n in names if n.endswith(("html", "htm", "xhtml"))]
+            ocr_sample = ""
             for idx_h, h in enumerate(htmls[:4]):
                 with z.open(h) as fp:
-                    raw = STYLE_RE.sub(' ', fp.read(6000).decode('utf-8', 'ignore'))
-                    clean_h = html.unescape(TAG_HTML_RE.sub(' ', raw))
-                    if idx_h < 3 and len(ocr_sample) < 3500:
-                        ocr_sample += ' ' + clean_h
-                    if len(sample) < 3500:
-                        sample += ' ' + clean_h
-                if len(sample) >= 3500 and idx_h >= 2:
-                    break
-            glitches = OCR_GLITCH_RE.findall(' '.join(ocr_sample.split())[:3500])
-            if need_date:
-                opf = next((n for n in names if n.endswith('.opf')), None)
-                if opf:
-                    m = OPF_DATE_RE.search(z.read(opf).decode('utf-8', 'ignore'))
-                    if m and 1450 <= int(m.group(1)) <= 2037:
-                        yr = int(m.group(1))
-                if not yr:
-                    s_htmls = sorted(htmls)
-                    dtxt = sample
-                    for h in s_htmls[-2:]:
-                        if h not in htmls[:4]:
-                            with z.open(h) as fp:
-                                dtxt += ' ' + html.unescape(TAG_HTML_RE.sub(' ', fp.read(4000).decode('utf-8', 'ignore')))
-                    m = COPY_DATE_RE.search(dtxt)
-                    if m and 1800 <= int(m.group(1)) <= 2037:
-                        yr = int(m.group(1))
+                    raw = STYLE_RE.sub(" ", fp.read(6000).decode("utf-8", "ignore"))
+                    clean_h = html.unescape(TAG_HTML_RE.sub(" ", raw))
+                    if idx_h < 3 and len(ocr_sample) < 3500: ocr_sample += " " + clean_h
+                    if len(sample) < 3500: sample += " " + clean_h
+                if len(sample) >= 3500 and idx_h >= 2: break
+            glitches = OCR_GLITCH_RE.findall(" ".join(ocr_sample.split())[:3500])
+            opf = next((n for n in names if n.endswith(".opf")), None)
+            if opf and (need_lang or need_date):
+                opf_txt = z.read(opf).decode("utf-8", "ignore")
+                if need_lang:
+                    ml = OPF_LANG_RE.search(opf_txt)
+                    if ml: opf_lang = LANG_MAP.get(ml.group(1).lower())
+                if need_date:
+                    md = OPF_DATE_RE.search(opf_txt)
+                    if md and 1450 <= int(md.group(1)) <= 2037: yr = int(md.group(1))
+            if need_date and not yr:
+                dtxt = sample
+                for h in sorted(htmls)[-2:]:
+                    if h not in htmls[:4]:
+                        with z.open(h) as fp:
+                            dtxt += " " + html.unescape(TAG_HTML_RE.sub(" ", fp.read(4000).decode("utf-8", "ignore")))
+                m = COPY_DATE_RE.search(dtxt)
+                if m and 1800 <= int(m.group(1)) <= 2037: yr = int(m.group(1))
     except Exception:
         pass
-    return bid, glitches, sample[:3000], yr
+    return bid, glitches, sample[:3000], yr, opf_lang
 
 def scan_epubs_parallel(db):
-    tasks = []
-    meta = {}
+    tasks, meta = [], {}
     for bid in db.all_book_ids():
-        langs = db.field_for('languages', bid)
-        need_lang = bool(langs and 'eng' in langs)
-        pub = db.field_for('pubdate', bid)
+        langs = tuple(db.field_for("languages", bid) or ())
+        need_lang = (not langs) or ("und" in langs) or any(l in ("eng", "fra") for l in langs)
+        pub = db.field_for("pubdate", bid)
         need_date = not (pub and pub.year >= 1450)
-        title = db.field_for('title', bid) or ''
-        auths = ', '.join(db.field_for('authors', bid) or ())
-        desc = db.field_for('comments', bid) or ''
-        meta[bid] = (title, auths, need_lang, need_date, desc)
-        if 'EPUB' in db.formats(bid):
-            ep = db.format_abspath(bid, 'EPUB')
-            if ep and os.path.exists(ep):
-                tasks.append((bid, ep, need_lang, need_date))
-
+        title = db.field_for("title", bid) or ""
+        auths = ", ".join(db.field_for("authors", bid) or ())
+        desc = db.field_for("comments", bid) or ""
+        meta[bid] = (title, auths, langs, need_lang, need_date, desc)
+        if "EPUB" in db.formats(bid):
+            ep = db.format_abspath(bid, "EPUB")
+            if ep and os.path.exists(ep): tasks.append((bid, ep, need_lang, need_date))
     epub_res = {}
-    workers = min(8, max(2, os.cpu_count() or 4))
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        for bid, glitches, sample, yr in ex.map(_inspect_single_epub, tasks):
-            epub_res[bid] = (glitches, sample, yr)
-
+    with ThreadPoolExecutor(max_workers=min(8, max(2, os.cpu_count() or 4))) as ex:
+        for bid, glitches, sample, yr, opf_lang in ex.map(_inspect_single_epub, tasks):
+            epub_res[bid] = (glitches, sample, yr, opf_lang)
     broken, lang_upd, pub_upd = [], {}, {}
-    for bid, (title, auths, need_lang, need_date, desc) in meta.items():
-        glitches, sample, yr = epub_res.get(bid, ([], '', None))
-        if len(glitches) >= 5:
-            broken.append((len(glitches), bid, auths, title, glitches[:4]))
+    for bid, (title, auths, langs, need_lang, need_date, desc) in meta.items():
+        glitches, sample, yr, opf_lang = epub_res.get(bid, ([], "", None, None))
+        if len(glitches) >= 8: broken.append((len(glitches), bid, auths, title, glitches[:4]))
         if need_lang:
-            txt = title + ' ' + sample
+            txt = (title + " " + sample).strip()
             f, e = len(FR_STOP_RE.findall(txt)), len(EN_STOP_RE.findall(txt))
-            if not (e >= 15 and e > f * 3):
-                lang_upd[bid] = ('fra',)
+            det = "fra" if (f >= 15 and f > e * 3) else ("eng" if (e >= 15 and e > f * 3) else None)
+            if (not langs or "und" in langs) and (det or opf_lang):
+                lang_upd[bid] = (det or opf_lang,)
+            elif det and langs == ("eng",) and det == "fra":
+                lang_upd[bid] = ("fra",)
+            elif det and langs == ("fra",) and det == "eng":
+                lang_upd[bid] = ("eng",)
         if need_date:
             if not yr:
                 m_t = TITLE_YEAR_RE.search(title)
-                if m_t and 1800 <= int(m_t.group(1)) <= 2037:
-                    yr = int(m_t.group(1))
+                if m_t and 1800 <= int(m_t.group(1)) <= 2037: yr = int(m_t.group(1))
             if not yr and desc:
-                md = DESC_DATE_RE.search(TAG_HTML_RE.sub(' ', desc))
-                if md and 1800 <= int(md.group(1)) <= 2037:
-                    yr = int(md.group(1))
-            if yr:
-                pub_upd[bid] = datetime(yr, 1, 1, 12, 0, tzinfo=timezone.utc)
+                md = DESC_DATE_RE.search(TAG_HTML_RE.sub(" ", desc))
+                if md and 1800 <= int(md.group(1)) <= 2037: yr = int(md.group(1))
+            if yr: pub_upd[bid] = datetime(yr, 1, 1, 12, 0, tzinfo=timezone.utc)
     broken.sort(reverse=True)
     return broken, lang_upd, pub_upd
-
-def find_broken_ocr(db):
-    return scan_epubs_parallel(db)[0]
-
-def fix_book_languages(db):
-    return scan_epubs_parallel(db)[1]
-
-def fix_missing_pubdates(db):
-    return scan_epubs_parallel(db)[2]
 
 def _has_palmdoc_drm(path):
     try:
@@ -589,43 +596,70 @@ AMZ_URL_RE = re.compile(
 )
 STYLE_BLOCK_RE = re.compile(r"<style\b[^>]*>.*?</style>|<!--.*?-->", re.I | re.S)
 ATTR_STRIP_RE = re.compile(r"<(p|div|span|font|b|strong|i|em|br)\b[^>]*>", re.I)
+FAKE_COMM_RE = re.compile(
+    r"^(?:(?:version|build|rev(?:ision)?)\s*#?\d+(?:\s*[-–—]\s*\d{4}-\d{2}-\d{2}[^\n]*)?|"
+    r"(?:generated|created|converted|digitized|scanned|processed|produced)\s+(?:by|with|using)\s+[^\n]{2,50}|"
+    r"(?:converti|num[ée]ris[ée]|g[ée]n[ée]r[ée]|cr[ée][ée])\s+(?:par|avec)\s+[^\n]{2,50}|"
+    r"(?:epub2go\.com|calibre|sigil|pandoc|kindlegen|feedbooks|manybooks)[^\n]{0,40}|"
+    r"language\s+notes\s*text\s*:[^\n]*|"
+    r"(?:no\s+(?:description|summary|synopsis|overview)|aucune?\s+(?:description|r[ée]sum[ée])|"
+    r"sin\s+(?:descripci[óo]n|resumen)|keine\s+beschreibung|nessuna\s+descrizione)(?:\s+(?:available|disponible|verf[üu]gbar))?\.?|"
+    r"n/?a|tbd|none|unknown|inconnu)$",
+    re.I,
+)
+COMM_PREFIX_RE = re.compile(r"^(?:summary|synopsis|description|overview|blurb|r[ée]sum[ée]|sinopsis|beschreibung|descrizione)\s*:\s*", re.I)
+JUNK_ID_KEYS = frozenset({"uri", "urn", "guid", "imrid", "noid", "epubbud", "calibre", "uuid"})
+UUID_VAL_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 def clean_comments_and_recycle_asins(db):
-    comm_upd = {}
-    id_upd = {}
-    recycled = 0
+    comm_upd, id_upd, recycled = {}, {}, 0
     for bid in db.all_book_ids():
-        raw = db.field_for('comments', bid)
-        if not raw:
-            continue
+        raw = db.field_for("comments", bid)
+        if not raw: continue
         txt = raw
         m_amz = AMZ_URL_RE.search(txt)
         if m_amz:
             code = m_amz.group(1).upper()
-            ids = dict(db.field_for('identifiers', bid) or {})
-            if _is_valid_isbn(code) and 'isbn' not in ids:
-                ids['isbn'] = code
-                id_upd[bid] = ids
-                recycled += 1
-            elif code.startswith('B0') and 'amazon' not in ids:
-                ids['amazon'] = code
-                id_upd[bid] = ids
-                recycled += 1
-            txt = AMZ_URL_RE.sub(' ', txt)
+            ids = dict(db.field_for("identifiers", bid) or {})
+            if _is_valid_isbn(code) and "isbn" not in ids:
+                ids["isbn"] = code; id_upd[bid] = ids; recycled += 1
+            elif code.startswith("B0") and "amazon" not in ids:
+                ids["amazon"] = code; id_upd[bid] = ids; recycled += 1
+            txt = AMZ_URL_RE.sub(" ", txt)
         if re.search(r'MsoNormal|<style\b|font-family\s*:|margin-(?:top|bottom)\s*:|<!--|class="?Mso', txt, re.I):
-            txt = STYLE_BLOCK_RE.sub('', txt)
-            txt = ATTR_STRIP_RE.sub(
-                lambda m: '<br>' if m.group(1).lower() == 'br' else ('<p>' if m.group(1).lower() in ('p', 'div') else ''),
-                txt,
-            )
-            txt = re.sub(r'</(?:div|span|font)>', lambda m: '</p>' if 'div' in m.group(0).lower() else '', txt, flags=re.I)
-            txt = re.sub(r'<p>\s*</p>', '', txt, flags=re.I)
-        plain = ' '.join(TAG_HTML_RE.sub(' ', html.unescape(txt)).split()).strip()
-        if len(plain) < 15:
+            txt = STYLE_BLOCK_RE.sub("", txt)
+            txt = ATTR_STRIP_RE.sub(lambda m: "<br>" if m.group(1).lower() == "br" else ("<p>" if m.group(1).lower() in ("p", "div") else ""), txt)
+            txt = re.sub(r"</(?:div|span|font)>", lambda m: "</p>" if "div" in m.group(0).lower() else "", txt, flags=re.I)
+            txt = re.sub(r"<p>\s*</p>", "", txt, flags=re.I)
+        plain = " ".join(TAG_HTML_RE.sub(" ", html.unescape(txt)).split()).strip()
+        p_core = COMM_PREFIX_RE.sub("", plain).strip()
+        t_norm = " ".join((db.field_for("title", bid) or "").split()).strip().lower()
+        a_norm = {" ".join(a.split()).strip().lower() for a in (db.field_for("authors", bid) or ())}
+        if len(plain) < 15 or FAKE_COMM_RE.match(plain) or (p_core and (p_core.lower() == t_norm or p_core.lower() in a_norm)):
             comm_upd[bid] = None
         elif txt.strip() != raw.strip():
             comm_upd[bid] = txt.strip()
     return comm_upd, id_upd, recycled
+
+def clean_all_identifiers(db, isbn_upd, amz_id_upd):
+    merged = {}
+    for bid in (set(db.all_book_ids()) | set(isbn_upd) | set(amz_id_upd)):
+        orig = dict(db.field_for("identifiers", bid) or {})
+        cur = dict(isbn_upd[bid]) if bid in isbn_upd else dict(orig)
+        if bid in amz_id_upd: cur.update(amz_id_upd[bid])
+        nxt = {}
+        for k, v in cur.items():
+            kl = k.strip().lower()
+            if kl in JUNK_ID_KEYS: continue
+            val = re.sub(r"\.(epub|pdf|mobi|azw3?)$", "", (v or "").strip(), flags=re.I)
+            if not val or (kl == "mobi-asin" and UUID_VAL_RE.match(val)): continue
+            if kl == "e-isbn":
+                if _is_valid_isbn(val) and "isbn" not in nxt and "isbn" not in cur:
+                    nxt["isbn"] = re.sub(r"[^0-9X]", "", val.upper())
+                continue
+            nxt[kl] = val
+        if nxt != orig: merged[bid] = nxt
+    return merged
 
 SELF_PUB_RE = re.compile(
     r"^\s*\(?\s*(?:auto[\s\-]?[ée]dit(?:ion|[ée])|self[\s\-]?(?:published|publishing|edited)|"

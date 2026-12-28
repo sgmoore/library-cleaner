@@ -1,9 +1,9 @@
 import glob, html, os, re, shutil, sqlite3, time
 from collections import defaultdict
-from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QWidget, QTextEdit, QPushButton, QMessageBox, QProgressDialog, Qt
+from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, Qt
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
-from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, polish_publishers_and_small_covers
+from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, clean_all_identifiers, polish_publishers_and_small_covers
 from calibre_plugins.library_cleaner.dedup import find_duplicates, find_author_merges
 
 IS_FR = (get_lang() or '').lower().startswith('fr')
@@ -11,23 +11,27 @@ def tr(en, fr): return fr if IS_FR else en
 
 class LibraryCleanerAction(InterfaceAction):
     name = 'Library Cleaner'
-    action_spec = ('Library Cleaner', 'polish.png', tr('Library Cleaner: Calibre Library Hygiene', 'Library Cleaner : Hygiène de Bibliothèque Calibre'), ())
+    action_spec = ('Library Cleaner', None, tr('Library Cleaner: Calibre Library Hygiene', 'Library Cleaner : Hygiène de Bibliothèque Calibre'), ())
     action_type = 'current'
     action_add_menu = False
-    def genesis(self): self.qaction.triggered.connect(self.show_dialog)
+    def genesis(self):
+        px = QPixmap()
+        px.loadFromData(self.load_resources(['images/icon.png'])['images/icon.png'])
+        self.qaction.setIcon(QIcon(px))
+        self.qaction.triggered.connect(self.show_dialog)
 
     def show_dialog(self):
         db = self.gui.current_db.new_api
         prog = QProgressDialog(tr('1/6 Scanning titles and authors...', '1/6 Analyse des titres et auteurs...'), None, 0, 6, self.gui)
-        prog.setWindowTitle('Library Cleaner')
-        prog.setWindowModality(Qt.WindowModality.WindowModal)
-        prog.setMinimumDuration(0)
-        prog.setValue(0)
-        QApplication.processEvents()
+        prog.setWindowTitle('Library Cleaner'); prog.setWindowModality(Qt.WindowModality.WindowModal); prog.setMinimumDuration(0); prog.setValue(0); QApplication.processEvents()
         try:
-            dlg = QDialog(self.gui); dlg.setWindowTitle('Library Cleaner'); dlg.resize(820, 560)
-            lay = QVBoxLayout(dlg)
-            w1 = QWidget(); l1 = QVBoxLayout(w1); log1 = QTextEdit(readOnly=True); l1.addWidget(log1)
+            dlg = QDialog(self.gui); dlg.setWindowTitle('Library Cleaner'); dlg.resize(960, 640)
+            lay = QVBoxLayout(dlg); w1 = QWidget(); l1 = QVBoxLayout(w1)
+            lbl_hdr = QLabel(); lbl_hdr.setWordWrap(True); l1.addWidget(lbl_hdr)
+            tree = QTreeWidget()
+            tree.setHeaderLabels([tr('Category / Book', 'Catégorie / Livre'), tr('Current Value', 'Valeur actuelle'), tr('Proposed Value', 'Valeur proposée')])
+            tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            tree.setColumnWidth(1, 230); tree.setColumnWidth(2, 230); l1.addWidget(tree)
             self.chk_cov = QCheckBox(tr('Also replace missing or low-res covers (< 300x450) from EPUB', 'Remplacer aussi les couvertures manquantes ou basse résolution (< 300x450) depuis l\'EPUB'))
             l1.addWidget(self.chk_cov)
             self.chk_mobi = QCheckBox(tr('Also remove unencrypted redundant MOBI/PRC when EPUB exists', 'Purger aussi les MOBI/PRC non chiffrés redondants si un EPUB existe'))
@@ -35,83 +39,95 @@ class LibraryCleanerAction(InterfaceAction):
             t_fix = {b: clean_title(db.field_for('title', b)) for b in db.all_book_ids() if clean_title(db.field_for('title', b)) != db.field_for('title', b)}
             a_fix = {b: tuple(clean_author_case(x) for x in clean_authors(db.field_for('authors', b))) for b in db.all_book_ids() if tuple(clean_author_case(x) for x in clean_authors(db.field_for('authors', b))) != db.field_for('authors', b)}
             aliens = find_alien_books(db)
-            prog.setValue(1)
-            prog.setLabelText(tr('2/6 Parallel EPUB scan (OCR, languages, dates)...', '2/6 Analyse parallèle des EPUB (OCR, langues, dates)...'))
-            QApplication.processEvents()
+            prog.setValue(1); prog.setLabelText(tr('2/6 Parallel EPUB scan...', '2/6 Analyse parallèle des EPUB...')); QApplication.processEvents()
             broken_ocr, lang_fix, pub_fix = scan_epubs_parallel(db)
-            prog.setValue(3)
-            prog.setLabelText(tr('4/6 Analyzing series, publishers and tags...', '4/6 Analyse des séries, éditeurs et tags...'))
-            QApplication.processEvents()
-            ser_upd, ser_map = find_series_merges(db)
-            ser_dups = find_duplicate_series_indices(db)
-            pub_clean, subcoll_tags, isbn_upd, isbn_fix_cnt, isbn_purge_cnt = clean_publishers_and_isbns(db)
-            tags_upd, tag_merges = clean_library_tags(db)
-            if subcoll_tags:
-                for b_id, t_list in subcoll_tags.items():
-                    base_t = list(tags_upd.get(b_id, db.field_for('tags', b_id) or []))
-                    for t_item in t_list:
-                        if t_item not in base_t: base_t.append(t_item)
-                    tags_upd[b_id] = base_t
-            prog.setValue(4)
-            prog.setLabelText(tr('5/6 Checking comments and identifiers...', '5/6 Vérification des résumés et identifiants...'))
-            QApplication.processEvents()
+            prog.setValue(3); prog.setLabelText(tr('4/6 Series, publishers & tags...', '4/6 Séries, éditeurs et tags...')); QApplication.processEvents()
+            ser_upd, _ = find_series_merges(db); ser_dups = find_duplicate_series_indices(db)
+            pub_clean, subcoll_tags, isbn_upd, _, _ = clean_publishers_and_isbns(db)
+            tags_upd, _ = clean_library_tags(db)
+            for b_id, t_list in (subcoll_tags or {}).items():
+                bt = list(tags_upd.get(b_id, db.field_for('tags', b_id) or []))
+                for ti in t_list:
+                    if ti not in bt: bt.append(ti)
+                tags_upd[b_id] = bt
+            prog.setValue(4); prog.setLabelText(tr('5/6 Comments & identifiers...', '5/6 Résumés et identifiants...')); QApplication.processEvents()
             comm_upd, amz_id_upd, amz_recycled = clean_comments_and_recycle_asins(db)
+            id_upd = clean_all_identifiers(db, isbn_upd, amz_id_upd)
             mobi_candidates = find_redundant_mobi(db)
-            id_fix = {bid: {k: re.sub(r'\.(epub|pdf|mobi)$', '', v, flags=re.I) for k, v in (db.field_for('identifiers', bid) or {}).items()} for bid in db.all_book_ids()}
-            id_fix = {bid: v for bid, v in id_fix.items() if v != (db.field_for('identifiers', bid) or {})}
-            prog.setValue(5)
-            prog.setLabelText(tr('6/6 Detecting duplicates and author merges...', '6/6 Détection des doublons et fusions d\'auteurs...'))
-            QApplication.processEvents()
-            books, pairs, acounts = find_duplicates(db)
-            a_merges = find_author_merges(db)
-            preview = [f"{s} -> {d}" for s, d in list(a_merges.items())[:25]] + [f"[{', '.join(a['auths'])}] {a['id']} '{a['raw_t']}' <-> {b['id']} '{b['raw_t']}'" for a, b in pairs[:30]]
-            ocr_lines = [f"[{tr('BROKEN OCR', 'OCR CASSÉ')}] {bid} ({astr}) : {t} — {cnt} glitches {ex}" for cnt, bid, astr, t, ex in broken_ocr[:15]]
-            kind_lbl = {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}
-            alien_lines = [
-                f"[{kind_lbl.get(kind, kind)}] {bid} ({astr}) : {t}"
-                for kind, bid, astr, t in aliens[:15]
+            prog.setValue(5); prog.setLabelText(tr('6/6 Duplicates & authors...', '6/6 Doublons et auteurs...')); QApplication.processEvents()
+            books, pairs, acounts = find_duplicates(db); a_merges = find_author_merges(db)
+            def b_lbl(bid):
+                t = db.field_for('title', bid) or ''; au = ', '.join(db.field_for('authors', bid) or ())
+                return f"[{bid}] {t} ({au})" if au else f"[{bid}] {t}"
+            def snip(s, n=65):
+                s = ' '.join(re.sub(r'<[^>]+>', ' ', str(s or '')).split())
+                return (s[:n-1] + '…') if len(s) > n else s
+            cat_nodes = {}
+            def add_cat(key, le, lf, rows):
+                if not rows: return
+                p = QTreeWidgetItem(tree, [f"{tr(le, lf)} ({len(rows)})", "", ""])
+                p.setFlags(p.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
+                p.setCheckState(0, Qt.CheckState.Checked); f = p.font(0); f.setBold(True); p.setFont(0, f)
+                for ik, c0, c1, c2 in rows:
+                    ch = QTreeWidgetItem(p, [c0, c1, c2]); ch.setFlags(ch.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    ch.setCheckState(0, Qt.CheckState.Checked); ch.setData(0, Qt.ItemDataRole.UserRole, (key, ik))
+                cat_nodes[key] = p
+            add_cat('title', 'Titles cleaned', 'Titres nettoyés', [(b, b_lbl(b), snip(db.field_for('title', b)), snip(v)) for b, v in sorted(t_fix.items())])
+            add_cat('authors', 'Authors cleaned', 'Auteurs nettoyés', [(b, b_lbl(b), ', '.join(db.field_for('authors', b) or ()), ', '.join(v)) for b, v in sorted(a_fix.items())])
+            add_cat('a_merges', 'Authors merged', 'Auteurs fusionnés', [(s, f"{s} -> {d}", s, d) for s, d in sorted(a_merges.items())])
+            add_cat('pairs', 'Duplicate pairs', 'Paires de doublons', [(idx, f"[{', '.join(a['auths'])}] {a['id']} <-> {b['id']}", f"[{a['id']}] {snip(a['raw_t'], 42)}", f"[{b['id']}] {snip(b['raw_t'], 42)}") for idx, (a, b) in enumerate(pairs)])
+            add_cat('lang', 'Languages', 'Langues', [(b, b_lbl(b), ', '.join(db.field_for('languages', b) or ()) or '—', ', '.join(v)) for b, v in sorted(lang_fix.items())])
+            add_cat('pubdate', 'Publication dates', 'Dates de publication', [(b, b_lbl(b), (str(db.field_for('pubdate', b).year) if getattr(db.field_for('pubdate', b), 'year', 0) >= 1450 else '—'), str(v.year)) for b, v in sorted(pub_fix.items())])
+            add_cat('series', 'Series merged', 'Séries fusionnées', [(b, b_lbl(b), db.field_for('series', b) or '—', v) for b, v in sorted(ser_upd.items())])
+            add_cat('publisher', 'Publishers', 'Éditeurs', [(b, b_lbl(b), db.field_for('publisher', b) or '—', v or tr('(cleared)', '(effacé)')) for b, v in sorted(pub_clean.items())])
+            add_cat('identifiers', 'Identifiers', 'Identifiants', [(b, b_lbl(b), snip(db.field_for('identifiers', b) or {}), snip(v)) for b, v in sorted(id_upd.items())])
+            add_cat('tags', 'Tags', 'Tags', [(b, b_lbl(b), snip(', '.join(db.field_for('tags', b) or ())), snip(', '.join(v))) for b, v in sorted(tags_upd.items())])
+            add_cat('comments', 'Summaries', 'Résumés', [(b, b_lbl(b), snip(db.field_for('comments', b)), snip(v) if v else tr('(fake summary cleared)', '(faux résumé effacé)')) for b, v in sorted(comm_upd.items())])
+            add_cat('mobi', 'Redundant MOBI/PRC', 'MOBI/PRC redondants', [(b, b_lbl(b), ', '.join(fmts), tr('Remove MOBI/PRC (EPUB kept)', 'Supprimer MOBI/PRC (EPUB conservé)')) for b, fmts in sorted(mobi_candidates.items())])
+            info_groups = [
+                ('Text / OCR glitches', 'Anomalies Texte / OCR', [(b_lbl(bid), f"{cnt} glitches", ', '.join(ex)) for cnt, bid, astr, t, ex in broken_ocr]),
+                ('Non-books & T/A swaps', 'Intrus & Inversions T/A', [(f"[{ {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}.get(k, k) }] {b_lbl(bid)}", astr, t) for k, bid, astr, t in aliens]),
+                ('Series volume conflicts', 'Conflits de tomes', [(f"{sn} #{si}", f"IDs: {', '.join(map(str, bs))}", tr('Manual review', 'Vérification manuelle')) for sn, si, bs in ser_dups]),
             ]
+            info_rows = sum(len(g[2]) for g in info_groups)
+            for le, lf, grows in info_groups:
+                if not grows: continue
+                pi = QTreeWidgetItem(tree, [f"{tr(le, lf)} ({len(grows)})", "", ""])
+                fi = pi.font(0); fi.setBold(True); pi.setFont(0, fi)
+                for c0, c1, c2 in grows: QTreeWidgetItem(pi, [c0, c1, c2])
+            def get_checked_keys(cat):
+                p = cat_nodes.get(cat)
+                return {p.child(i).data(0, Qt.ItemDataRole.UserRole)[1] for i in range(p.childCount()) if p.child(i).checkState(0) == Qt.CheckState.Checked} if p else set()
+            def update_summary():
+                if 'mobi' in cat_nodes: cat_nodes['mobi'].setHidden(not self.chk_mobi.isChecked())
+                tot = sum(len(get_checked_keys(k)) for k in cat_nodes if k != 'mobi' or self.chk_mobi.isChecked())
+                cs = tr('included (on apply)', 'incluses (au clic)') if self.chk_cov.isChecked() else tr('off', 'non')
+                lbl_hdr.setText(tr(f"<b>Selected: {tot}</b> | Titles: {len(t_fix)} | Authors: {len(a_fix)}+{len(a_merges)} | Dups: {len(pairs)} | Lang: {len(lang_fix)} | Dates: {len(pub_fix)} | Series: {len(ser_upd)} | Pub: {len(pub_clean)} | IDs: {len(id_upd)} (recycled: {amz_recycled}) | Tags: {len(tags_upd)} | Summaries: {len(comm_upd)} | Covers: {cs} | Alerts: {info_rows}", f"<b>Sélectionnés : {tot}</b> | Titres : {len(t_fix)} | Auteurs : {len(a_fix)}+{len(a_merges)} | Doublons : {len(pairs)} | Langues : {len(lang_fix)} | Dates : {len(pub_fix)} | Séries : {len(ser_upd)} | Éditeurs : {len(pub_clean)} | IDs : {len(id_upd)} (recyclés : {amz_recycled}) | Tags : {len(tags_upd)} | Résumés : {len(comm_upd)} | Couvertures : {cs} | Alertes : {info_rows}"))
+            tree.itemChanged.connect(lambda *_: update_summary()); self.chk_cov.toggled.connect(update_summary); self.chk_mobi.toggled.connect(update_summary); update_summary()
+            def export_dry_run():
+                fn, _ = QFileDialog.getSaveFileName(dlg, tr('Export Dry-Run Report', 'Exporter le rapport Dry-Run'), os.path.expanduser('~/library_cleaner_dry_run.tsv'), 'TSV / Text (*.tsv *.txt)')
+                if not fn: return
+                lines = ["Category\tChecked\tItem\tCurrent\tProposed"]
+                for i in range(tree.topLevelItemCount()):
+                    top = tree.topLevelItem(i); cn = top.text(0)
+                    for j in range(top.childCount()):
+                        ch = top.child(j); ck = 'YES' if ch.checkState(0) == Qt.CheckState.Checked else ('NO' if ch.flags() & Qt.ItemFlag.ItemIsUserCheckable else 'INFO')
+                        lines.append(f"{cn}\t{ck}\t{ch.text(0)}\t{ch.text(1)}\t{ch.text(2)}")
+                open(fn, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+                QMessageBox.information(dlg, 'Library Cleaner', tr(f'Dry-run report exported to:\n{fn}', f'Rapport dry-run exporté vers :\n{fn}'))
             cov_state = {'data': None}
             def get_cov_upd():
                 if cov_state['data'] is None:
-                    p_cov = QProgressDialog(tr('Scanning EPUB covers...', 'Analyse des couvertures dans les EPUB...'), None, 0, 0, dlg)
-                    p_cov.setWindowModality(Qt.WindowModality.WindowModal)
-                    p_cov.setMinimumDuration(0)
-                    QApplication.processEvents()
-                    c1 = upgrade_covers_from_epub(db)
-                    p_pol, c2 = polish_publishers_and_small_covers(db)
-                    pub_clean.update(p_pol)
-                    c1.update(c2)
-                    cov_state['data'] = c1
-                    p_cov.close()
+                    pc = QProgressDialog(tr('Scanning EPUB covers...', 'Analyse des couvertures dans les EPUB...'), None, 0, 0, dlg)
+                    pc.setWindowModality(Qt.WindowModality.WindowModal); pc.setMinimumDuration(0); QApplication.processEvents()
+                    c1 = upgrade_covers_from_epub(db); _, c2 = polish_publishers_and_small_covers(db); c1.update(c2); cov_state['data'] = c1; pc.close()
                 return cov_state['data']
-
-            def update_log1():
-                if self.chk_cov.isChecked():
-                    cov_str_en = "included (on apply)"
-                    cov_str_fr = "incluses (au clic sur Appliquer)"
-                else:
-                    cov_str_en = "off"
-                    cov_str_fr = "non"
-                mcnt = sum(len(v) for v in mobi_candidates.values()) if self.chk_mobi.isChecked() else 0
-                n_alien = sum(1 for k, _, _, _ in aliens if k == 'alien')
-                n_swap = sum(1 for k, _, _, _ in aliens if k == 'swapped')
-                hdr = tr(
-                    f"Titles: {len(t_fix)} | Authors cleaned: {len(a_fix)} | Authors merged: {len(a_merges)} | Duplicate pairs: {len(pairs)} | Non-books: {n_alien} | Swapped T/A: {n_swap} | Broken OCR: {len(broken_ocr)} | Languages: {len(lang_fix)} | Dates: {len(pub_fix)} | Series merged: {len(ser_map)} | Volume conflicts: {len(ser_dups)} | Publishers: {len(pub_clean)} | ISBN: {isbn_fix_cnt + isbn_purge_cnt} | Tags: {len(tags_upd)} | HD Covers: {cov_str_en} | Summaries: {len(comm_upd)} (Recycled IDs: {amz_recycled}) | Redundant MOBI/PRC: {mcnt}",
-                    f"Titres : {len(t_fix)} | Auteurs nettoyés : {len(a_fix)} | Auteurs fusionnés : {len(a_merges)} | Paires doublons : {len(pairs)} | Intrus : {n_alien} | Inversions T/A : {n_swap} | OCR cassés : {len(broken_ocr)} | Langues : {len(lang_fix)} | Dates : {len(pub_fix)} | Séries fusionnées : {len(ser_map)} | Conflits tomes : {len(ser_dups)} | Éditeurs : {len(pub_clean)} | ISBN : {isbn_fix_cnt + isbn_purge_cnt} | Tags : {len(tags_upd)} | Couvertures HD : {cov_str_fr} | Résumés : {len(comm_upd)} (IDs recyclés : {amz_recycled}) | MOBI/PRC redondants : {mcnt}",
-                )
-                warn_html = "<br>".join(f"<span style='color:#e06d06;'><b>[WARN]</b></span> {html.escape(x)}" for x in preview)
-                info_html = "<br>".join(f"<span style='color:#2b7de9;'><b>[INFO]</b></span> {html.escape(x)}" for x in (ocr_lines + alien_lines))
-                sec_w = f"<br><br><b>{tr('Automatic fixes (applied on click):', 'Corrections automatiques (appliquées au clic) :')}</b><br>{warn_html}" if warn_html else ""
-                sec_i = f"<br><br><b>{tr('Manual alerts (read-only):', 'Alertes manuelles (lecture seule) :')}</b><br>{info_html}" if info_html else ""
-                log1.setHtml(f"<div><b>{html.escape(hdr)}</b>{sec_w}{sec_i}</div>")
-            self.chk_cov.toggled.connect(update_log1)
-            self.chk_mobi.toggled.connect(update_log1); update_log1()
-            b1 = QPushButton(tr('Back Up and Apply Full Library Cleanup', 'Sauvegarder et Appliquer le Nettoyage Intégral')); l1.addWidget(b1)
+            hb = QHBoxLayout()
+            b_exp = QPushButton(tr('Export Dry-Run Report (.tsv)', 'Exporter le rapport Dry-Run (.tsv)')); b_exp.clicked.connect(export_dry_run); hb.addWidget(b_exp)
+            b1 = QPushButton(tr('Back Up and Apply Selected Changes', 'Sauvegarder et Appliquer la Sélection')); hb.addWidget(b1); l1.addLayout(hb)
             _ld0 = getattr(db, 'library_path', None) or db.backend.library_path
             b_rest = QPushButton(tr('Restore Last Backup (DB + Trash + Covers)', 'Restaurer le Dernier Backup (Base + Corbeille + Couvertures)'))
-            b_rest.setEnabled(bool(glob.glob(os.path.join(_ld0, 'metadata.db.bak_[0-9]*'))))
-            l1.addWidget(b_rest)
+            b_rest.setEnabled(bool(glob.glob(os.path.join(_ld0, 'metadata.db.bak_[0-9]*')))); l1.addWidget(b_rest)
             def restore_last_bak():
                 lib_dir = getattr(db, 'library_path', None) or db.backend.library_path
                 baks = sorted(glob.glob(os.path.join(lib_dir, 'metadata.db.bak_[0-9]*')))
@@ -207,21 +223,30 @@ class LibraryCleanerAction(InterfaceAction):
                 self.gui.quit(restart=True)
             b_rest.clicked.connect(restore_last_bak)
             def run1():
+                sel_t = {k: v for k, v in t_fix.items() if k in get_checked_keys('title')}
+                sel_a = {k: v for k, v in a_fix.items() if k in get_checked_keys('authors')}
+                sel_am = {k: v for k, v in a_merges.items() if k in get_checked_keys('a_merges')}
+                sel_pairs = [pairs[i] for i in sorted(get_checked_keys('pairs'))]
+                sel_lang = {k: v for k, v in lang_fix.items() if k in get_checked_keys('lang')}
+                sel_pubd = {k: v for k, v in pub_fix.items() if k in get_checked_keys('pubdate')}
+                sel_ser = {k: v for k, v in ser_upd.items() if k in get_checked_keys('series')}
+                sel_pub = {k: v for k, v in pub_clean.items() if k in get_checked_keys('publisher')}
+                sel_id = {k: v for k, v in id_upd.items() if k in get_checked_keys('identifiers')}
+                sel_tags = {k: v for k, v in tags_upd.items() if k in get_checked_keys('tags')}
+                sel_comm = {k: v for k, v in comm_upd.items() if k in get_checked_keys('comments')}
+                sel_mobi = {k: v for k, v in mobi_candidates.items() if k in get_checked_keys('mobi')} if self.chk_mobi.isChecked() else {}
                 p_apply = QProgressDialog(tr('1/4 Creating database backup...', '1/4 Sauvegarde de la base de données...'), None, 0, 4, dlg)
                 p_apply.setWindowTitle('Library Cleaner'); p_apply.setWindowModality(Qt.WindowModality.WindowModal); p_apply.setMinimumDuration(0); p_apply.setValue(0); p_apply.show(); QApplication.processEvents()
                 try:
-                    _lib = getattr(db, 'library_path', None) or db.backend.library_path
-                    _ts = int(time.time())
-                    _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db'))
-                    _bak_dst = sqlite3.connect(os.path.join(_lib, f'metadata.db.bak_{_ts}'))
-                    try:
-                        _bak_src.backup(_bak_dst)
-                    finally:
-                        _bak_dst.close()
-                        _bak_src.close()
+                    _lib = getattr(db, 'library_path', None) or db.backend.library_path; _ts = int(time.time())
+                    _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db')); _bak_dst = sqlite3.connect(os.path.join(_lib, f'metadata.db.bak_{_ts}'))
+                    try: _bak_src.backup(_bak_dst)
+                    finally: _bak_dst.close(); _bak_src.close()
                     p_apply.setValue(1); p_apply.setLabelText(tr('2/4 Updating metadata fields...', '2/4 Mise à jour des métadonnées...')); QApplication.processEvents()
-                    for fld, data in [('title', t_fix), ('languages', lang_fix), ('pubdate', pub_fix), ('series', ser_upd), ('publisher', pub_clean), ('identifiers', isbn_upd), ('tags', tags_upd), ('comments', comm_upd), ('identifiers', amz_id_upd), ('identifiers', id_fix)]:
-                        if data: db.set_field(fld, data)
+                    for fld, data in [('title', sel_t), ('languages', sel_lang), ('pubdate', sel_pubd), ('series', sel_ser), ('publisher', sel_pub), ('identifiers', sel_id), ('tags', sel_tags), ('comments', sel_comm)]:
+                        if data:
+                            db.set_field(fld, data)
+                            QApplication.processEvents()
                     p_apply.setValue(2); p_apply.setLabelText(tr('3/4 Processing HD covers and formats...', '3/4 Traitement des couvertures HD et formats...')); QApplication.processEvents()
                     if self.chk_cov.isChecked():
                         c_map = get_cov_upd()
@@ -229,7 +254,8 @@ class LibraryCleanerAction(InterfaceAction):
                             _cov_dir = os.path.join(_lib, f'.library_cleaner_cov_{_ts}')
                             os.makedirs(_cov_dir, exist_ok=True)
                             _created = []
-                            for _bid in c_map:
+                            for _idx, _bid in enumerate(c_map):
+                                if _idx % 25 == 0: QApplication.processEvents()
                                 _rel = db.field_for('path', _bid)
                                 if _rel:
                                     _cur_cov = os.path.join(_lib, _rel, 'cover.jpg')
@@ -237,25 +263,26 @@ class LibraryCleanerAction(InterfaceAction):
                                     else: _created.append(str(_bid))
                             if _created: open(os.path.join(_cov_dir, 'created.txt'), 'w', encoding='utf-8').write('\n'.join(_created))
                             db.set_cover(c_map)
-                    if self.chk_mobi.isChecked() and mobi_candidates: db.remove_formats(mobi_candidates)
+                    if sel_mobi: db.remove_formats(sel_mobi)
                     p_apply.setValue(3); p_apply.setLabelText(tr('4/4 Merging authors and duplicates...', '4/4 Fusion des auteurs et doublons...')); QApplication.processEvents()
-                    if a_merges:
+                    if sel_am:
                         for bid in db.all_book_ids():
-                            cur = a_fix.get(bid, db.field_for('authors', bid))
-                            nxt = tuple(dict.fromkeys(a_merges.get(a, a) for a in cur))
-                            if nxt != db.field_for('authors', bid): a_fix[bid] = nxt
-                    if a_fix: db.set_field('authors', a_fix)
+                            cur = sel_a.get(bid, db.field_for('authors', bid))
+                            nxt = tuple(dict.fromkeys(sel_am.get(a, a) for a in cur))
+                            if nxt != db.field_for('authors', bid): sel_a[bid] = nxt
+                    if sel_a: db.set_field('authors', sel_a)
                     parent = {b['id']: b['id'] for b in books}
                     def find(x):
                         while parent[x] != x: parent[x] = parent[parent[x]]; x = parent[x]
                         return x
-                    for a, b in pairs:
+                    for a, b in sel_pairs:
                         ra, rb = find(a['id']), find(b['id'])
                         if ra != rb: parent[ra] = rb
                     clusters = defaultdict(list)
                     for b in books: clusters[find(b['id'])].append(b)
                     to_del = set()
-                    for grp in clusters.values():
+                    for _gidx, grp in enumerate(clusters.values()):
+                        if _gidx % 25 == 0: QApplication.processEvents()
                         if len(grp) <= 1: continue
                         grp.sort(key=lambda x: (not (len(x['auths'])==1 and BAD_RE.match(x['auths'][0])), not is_mono_pseudo(x['auths'], acounts), max((acounts[a] for a in x['auths']), default=0), 'KEPUB' in x['fmts'], x['raw_t'] != strip_accents(x['raw_t']), len(x['fmts']), -x['id']), reverse=True)
                         keep = grp[0]['id']
@@ -269,7 +296,7 @@ class LibraryCleanerAction(InterfaceAction):
                     p_apply.close()
                 self.gui.library_view.model().refresh()
                 _cov_n = len(cov_state['data']) if self.chk_cov.isChecked() and cov_state['data'] else 0
-                QMessageBox.information(dlg, 'Library Cleaner', tr(f"Done (backup created): {len(t_fix)} titles, {len(a_fix)} authors, {len(to_del)} duplicates merged, {_cov_n} HD covers!", f"Terminé (backup créé) : {len(t_fix)} titres, {len(a_fix)} auteurs, {len(to_del)} doublons fusionnés, {_cov_n} couvertures HD !"))
+                QMessageBox.information(dlg, 'Library Cleaner', tr(f"Done (backup created): {len(sel_t)} titles, {len(sel_a)} authors, {len(to_del)} duplicates merged, {_cov_n} HD covers!", f"Terminé (backup créé) : {len(sel_t)} titres, {len(sel_a)} auteurs, {len(to_del)} doublons fusionnés, {_cov_n} couvertures HD !"))
                 dlg.accept()
             b1.clicked.connect(run1)
             lay.addWidget(w1)
