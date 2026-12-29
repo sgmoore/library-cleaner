@@ -1,6 +1,6 @@
 import glob, html, os, re, shutil, sqlite3, time
 from collections import defaultdict
-from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, Qt
+from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, Qt
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
 from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, clean_all_identifiers, polish_publishers_and_small_covers
@@ -28,6 +28,13 @@ class LibraryCleanerAction(InterfaceAction):
             dlg = QDialog(self.gui); dlg.setWindowTitle('Library Cleaner'); dlg.resize(960, 640)
             lay = QVBoxLayout(dlg); w1 = QWidget(); l1 = QVBoxLayout(w1)
             lbl_hdr = QLabel(); lbl_hdr.setWordWrap(True); l1.addWidget(lbl_hdr)
+            hf = QHBoxLayout()
+            txt_filter = QLineEdit()
+            txt_filter.setPlaceholderText(tr('Filter books, authors, or values...', 'Filtrer par livre, auteur ou valeur...'))
+            txt_filter.setClearButtonEnabled(True); hf.addWidget(txt_filter)
+            b_all = QPushButton(tr('Check Visible', 'Tout cocher'))
+            b_none = QPushButton(tr('Uncheck Visible', 'Tout décocher'))
+            hf.addWidget(b_all); hf.addWidget(b_none); l1.addLayout(hf)
             tree = QTreeWidget()
             tree.setHeaderLabels([tr('Category / Book', 'Catégorie / Livre'), tr('Current Value', 'Valeur actuelle'), tr('Proposed Value', 'Valeur proposée')])
             tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -98,8 +105,34 @@ class LibraryCleanerAction(InterfaceAction):
             def get_checked_keys(cat):
                 p = cat_nodes.get(cat)
                 return {p.child(i).data(0, Qt.ItemDataRole.UserRole)[1] for i in range(p.childCount()) if p.child(i).checkState(0) == Qt.CheckState.Checked} if p else set()
+            def apply_filter():
+                q = strip_accents(txt_filter.text().strip().lower())
+                for i in range(tree.topLevelItemCount()):
+                    top = tree.topLevelItem(i)
+                    if top is cat_nodes.get('mobi') and not self.chk_mobi.isChecked():
+                        top.setHidden(True); continue
+                    vis = 0
+                    for j in range(top.childCount()):
+                        ch = top.child(j)
+                        hay = strip_accents(f"{ch.text(0)} {ch.text(1)} {ch.text(2)}".lower())
+                        hide = bool(q) and (q not in hay)
+                        ch.setHidden(hide)
+                        if not hide: vis += 1
+                    top.setHidden(vis == 0)
+                    if q and vis > 0: top.setExpanded(True)
+            def set_visible_checks(state):
+                tree.blockSignals(True)
+                for p in cat_nodes.values():
+                    if p.isHidden(): continue
+                    for j in range(p.childCount()):
+                        ch = p.child(j)
+                        if not ch.isHidden(): ch.setCheckState(0, state)
+                tree.blockSignals(False); update_summary()
+            b_all.clicked.connect(lambda: set_visible_checks(Qt.CheckState.Checked))
+            b_none.clicked.connect(lambda: set_visible_checks(Qt.CheckState.Unchecked))
+            txt_filter.textChanged.connect(apply_filter)
             def update_summary():
-                if 'mobi' in cat_nodes: cat_nodes['mobi'].setHidden(not self.chk_mobi.isChecked())
+                apply_filter()
                 tot = sum(len(get_checked_keys(k)) for k in cat_nodes if k != 'mobi' or self.chk_mobi.isChecked())
                 cs = tr('included (on apply)', 'incluses (au clic)') if self.chk_cov.isChecked() else tr('off', 'non')
                 lbl_hdr.setText(tr(f"<b>Selected: {tot}</b> | Titles: {len(t_fix)} | Authors: {len(a_fix)}+{len(a_merges)} | Dups: {len(pairs)} | Lang: {len(lang_fix)} | Dates: {len(pub_fix)} | Series: {len(ser_upd)} | Pub: {len(pub_clean)} | IDs: {len(id_upd)} (recycled: {amz_recycled}) | Tags: {len(tags_upd)} | Summaries: {len(comm_upd)} | Covers: {cs} | Alerts: {info_rows}", f"<b>Sélectionnés : {tot}</b> | Titres : {len(t_fix)} | Auteurs : {len(a_fix)}+{len(a_merges)} | Doublons : {len(pairs)} | Langues : {len(lang_fix)} | Dates : {len(pub_fix)} | Séries : {len(ser_upd)} | Éditeurs : {len(pub_clean)} | IDs : {len(id_upd)} (recyclés : {amz_recycled}) | Tags : {len(tags_upd)} | Résumés : {len(comm_upd)} | Couvertures : {cs} | Alertes : {info_rows}"))

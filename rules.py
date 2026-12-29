@@ -189,7 +189,7 @@ def find_alien_books(db):
 
 STYLE_RE = re.compile(r"<style[^>]*>.*?</style>", re.I | re.S)
 TAG_HTML_RE = re.compile(r"<[^>]+>")
-OCR_GLITCH_RE = re.compile(r"[A-Za-zÀ-ÿ][^`¤§¬¦][A-Za-zÀ-ÿ0-9]|[A-Za-zÀ-ÿ]{2,}[@$%+][A-Za-zÀ-ÿ]{2,}|[A-Za-zÀ-ÿ]\d[A-Za-zÀ-ÿ]{2,}")
+OCR_GLITCH_RE = re.compile(r"\ufffd|[A-Za-zÀ-ÿ][~`¤§¬¦\\|][A-Za-zÀ-ÿ0-9]|[A-Za-zÀ-ÿ]{2,}[@$%+][A-Za-zÀ-ÿ]{2,}|(?<![0-9])[A-Za-zÀ-ÿ]\d[A-Za-zÀ-ÿ]{2,}")
 FR_STOP_RE = re.compile(r"\b(le|la|les|des|une|dans|pour|avec|sur|sans|sous|entre|chez|vers|aux|du|au|est|sont|mais|ou|donc|or|ni|car|que|qui|quoi|dont|où|il|elle|ils|elles|nous|vous|je|tu|pas|plus|comme|tout|tous|cette|ces)\b", re.I)
 EN_STOP_RE = re.compile(r"\b(the|of|and|with|from|into|for|about|that|this|have|had|was|were|are|his|her|their|they|she|he|you|not|but|what|which|when|where|who)\b", re.I)
 OPF_DATE_RE = re.compile(r"<dc:date[^>]*>\s*(\d{4})", re.I)
@@ -206,15 +206,15 @@ def _inspect_single_epub(item):
         with zipfile.ZipFile(ep_path) as z:
             names = z.namelist()
             htmls = [n for n in names if n.endswith(("html", "htm", "xhtml"))]
-            ocr_sample = ""
             for idx_h, h in enumerate(htmls[:4]):
                 with z.open(h) as fp:
                     raw = STYLE_RE.sub(" ", fp.read(6000).decode("utf-8", "ignore"))
                     clean_h = html.unescape(TAG_HTML_RE.sub(" ", raw))
-                    if idx_h < 3 and len(ocr_sample) < 3500: ocr_sample += " " + clean_h
+                    if idx_h < 3:
+                        for m_g in OCR_GLITCH_RE.findall(" ".join(clean_h.split())[:3500]):
+                            glitches.append(f"{os.path.basename(h)}: {m_g}")
                     if len(sample) < 3500: sample += " " + clean_h
                 if len(sample) >= 3500 and idx_h >= 2: break
-            glitches = OCR_GLITCH_RE.findall(" ".join(ocr_sample.split())[:3500])
             opf = next((n for n in names if n.endswith(".opf")), None)
             if opf and (need_lang or need_date):
                 opf_txt = z.read(opf).decode("utf-8", "ignore")
