@@ -1,8 +1,9 @@
-import glob, html, os, re, shutil, sqlite3, time
+import glob, html, json, os, re, shutil, sqlite3, time
 from collections import defaultdict
 from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, Qt
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
+from calibre_plugins.library_cleaner import LibraryCleanerPlugin
 from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, clean_all_identifiers, polish_publishers_and_small_covers
 from calibre_plugins.library_cleaner.dedup import find_duplicates, find_author_merges
 
@@ -25,7 +26,8 @@ class LibraryCleanerAction(InterfaceAction):
         prog = QProgressDialog(tr('1/6 Scanning titles and authors...', '1/6 Analyse des titres et auteurs...'), None, 0, 6, self.gui)
         prog.setWindowTitle('Library Cleaner'); prog.setWindowModality(Qt.WindowModality.WindowModal); prog.setMinimumDuration(0); prog.setValue(0); QApplication.processEvents()
         try:
-            dlg = QDialog(self.gui); dlg.setWindowTitle('Library Cleaner'); dlg.resize(960, 640)
+            ver_str = '.'.join(map(str, LibraryCleanerPlugin.version))
+            dlg = QDialog(self.gui); dlg.setWindowTitle(f'Library Cleaner v{ver_str}'); dlg.resize(960, 640)
             lay = QVBoxLayout(dlg); w1 = QWidget(); l1 = QVBoxLayout(w1)
             lbl_hdr = QLabel(); lbl_hdr.setWordWrap(True); l1.addWidget(lbl_hdr)
             hf = QHBoxLayout()
@@ -140,7 +142,7 @@ class LibraryCleanerAction(InterfaceAction):
             def export_dry_run():
                 fn, _ = QFileDialog.getSaveFileName(dlg, tr('Export Dry-Run Report', 'Exporter le rapport Dry-Run'), os.path.expanduser('~/library_cleaner_dry_run.tsv'), 'TSV / Text (*.tsv *.txt)')
                 if not fn: return
-                lines = ["Category\tChecked\tItem\tCurrent\tProposed"]
+                lines = [f"# Library Cleaner v{ver_str}", "Category\tChecked\tItem\tCurrent\tProposed"]
                 for i in range(tree.topLevelItemCount()):
                     top = tree.topLevelItem(i); cn = top.text(0)
                     for j in range(top.childCount()):
@@ -163,7 +165,7 @@ class LibraryCleanerAction(InterfaceAction):
             b_rest.setEnabled(bool(glob.glob(os.path.join(_ld0, 'metadata.db.bak_[0-9]*')))); l1.addWidget(b_rest)
             def restore_last_bak():
                 lib_dir = getattr(db, 'library_path', None) or db.backend.library_path
-                baks = sorted(glob.glob(os.path.join(lib_dir, 'metadata.db.bak_[0-9]*')))
+                baks = sorted(p for p in glob.glob(os.path.join(lib_dir, 'metadata.db.bak_[0-9]*')) if re.search(r'metadata\.db\.bak_\d+$', p))
                 if not baks:
                     QMessageBox.information(dlg, 'Library Cleaner', tr('No timestamped backup found in library folder.', 'Aucun backup horodaté trouvé dans le dossier de la bibliothèque.'))
                     return
@@ -250,37 +252,49 @@ class LibraryCleanerAction(InterfaceAction):
                                 if rel_c:
                                     dst_c = os.path.join(lib_dir, rel_c[0], 'cover.jpg')
                                     if os.path.exists(dst_c): os.remove(dst_c)
+                fmt_bak_json = os.path.join(lib_dir, f'.library_cleaner_fmt_{ts_bak}.json')
+                if os.path.isfile(fmt_bak_json):
+                    try:
+                        for _bid_f, _fmt_f in json.loads(open(fmt_bak_json, encoding='utf-8').read()):
+                            _rp = con.execute('SELECT path FROM books WHERE id=?', (_bid_f,)).fetchone()
+                            if _rp:
+                                for _fp in glob.glob(os.path.join(lib_dir, _rp[0], f'*.{_fmt_f.lower()}')):
+                                    if os.path.isfile(_fp): os.remove(_fp)
+                    except Exception: pass
+                    os.remove(fmt_bak_json)
                 con.close(); p_rest.setValue(3); QApplication.processEvents(); p_rest.close()
                 QMessageBox.information(dlg, 'Library Cleaner', tr(f'Backup restored ({restored} items recovered). Calibre will now restart.', f'Backup restauré ({restored} éléments replacés). Calibre va redémarrer.'))
                 dlg.accept()
                 self.gui.quit(restart=True)
             b_rest.clicked.connect(restore_last_bak)
             def run1():
-                sel_t = {k: v for k, v in t_fix.items() if k in get_checked_keys('title')}
-                sel_a = {k: v for k, v in a_fix.items() if k in get_checked_keys('authors')}
-                sel_am = {k: v for k, v in a_merges.items() if k in get_checked_keys('a_merges')}
-                sel_pairs = [pairs[i] for i in sorted(get_checked_keys('pairs'))]
-                sel_lang = {k: v for k, v in lang_fix.items() if k in get_checked_keys('lang')}
-                sel_pubd = {k: v for k, v in pub_fix.items() if k in get_checked_keys('pubdate')}
-                sel_ser = {k: v for k, v in ser_upd.items() if k in get_checked_keys('series')}
-                sel_pub = {k: v for k, v in pub_clean.items() if k in get_checked_keys('publisher')}
-                sel_id = {k: v for k, v in id_upd.items() if k in get_checked_keys('identifiers')}
-                sel_tags = {k: v for k, v in tags_upd.items() if k in get_checked_keys('tags')}
-                sel_comm = {k: v for k, v in comm_upd.items() if k in get_checked_keys('comments')}
-                sel_mobi = {k: v for k, v in mobi_candidates.items() if k in get_checked_keys('mobi')} if self.chk_mobi.isChecked() else {}
-                p_apply = QProgressDialog(tr('1/4 Creating database backup...', '1/4 Sauvegarde de la base de données...'), None, 0, 4, dlg)
+                p_apply = QProgressDialog(tr('1/6 Creating database backup...', '1/6 Sauvegarde de la base de données...'), None, 0, 6, dlg)
                 p_apply.setWindowTitle('Library Cleaner'); p_apply.setWindowModality(Qt.WindowModality.WindowModal); p_apply.setMinimumDuration(0); p_apply.setValue(0); p_apply.show(); QApplication.processEvents()
                 try:
+                    sel_t = {k: v for k, v in t_fix.items() if k in get_checked_keys('title')}
+                    sel_a = {k: v for k, v in a_fix.items() if k in get_checked_keys('authors')}
+                    sel_am = {k: v for k, v in a_merges.items() if k in get_checked_keys('a_merges')}
+                    sel_pairs = [pairs[i] for i in sorted(get_checked_keys('pairs'))]
+                    sel_lang = {k: v for k, v in lang_fix.items() if k in get_checked_keys('lang')}
+                    sel_pubd = {k: v for k, v in pub_fix.items() if k in get_checked_keys('pubdate')}
+                    sel_ser = {k: v for k, v in ser_upd.items() if k in get_checked_keys('series')}
+                    sel_pub = {k: v for k, v in pub_clean.items() if k in get_checked_keys('publisher')}
+                    sel_id = {k: v for k, v in id_upd.items() if k in get_checked_keys('identifiers')}
+                    sel_tags = {k: v for k, v in tags_upd.items() if k in get_checked_keys('tags')}
+                    sel_comm = {k: v for k, v in comm_upd.items() if k in get_checked_keys('comments')}
+                    sel_mobi = {k: v for k, v in mobi_candidates.items() if k in get_checked_keys('mobi')} if self.chk_mobi.isChecked() else {}
+                    QApplication.processEvents()
                     _lib = getattr(db, 'library_path', None) or db.backend.library_path; _ts = int(time.time())
+                    _added_fmts = []
                     _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db')); _bak_dst = sqlite3.connect(os.path.join(_lib, f'metadata.db.bak_{_ts}'))
                     try: _bak_src.backup(_bak_dst)
                     finally: _bak_dst.close(); _bak_src.close()
-                    p_apply.setValue(1); p_apply.setLabelText(tr('2/4 Updating metadata fields...', '2/4 Mise à jour des métadonnées...')); QApplication.processEvents()
+                    p_apply.setValue(1); p_apply.setLabelText(tr('2/6 Updating metadata fields...', '2/6 Mise à jour des métadonnées...')); QApplication.processEvents()
                     for fld, data in [('title', sel_t), ('languages', sel_lang), ('pubdate', sel_pubd), ('series', sel_ser), ('publisher', sel_pub), ('identifiers', sel_id), ('tags', sel_tags), ('comments', sel_comm)]:
                         if data:
                             db.set_field(fld, data)
                             QApplication.processEvents()
-                    p_apply.setValue(2); p_apply.setLabelText(tr('3/4 Processing HD covers and formats...', '3/4 Traitement des couvertures HD et formats...')); QApplication.processEvents()
+                    p_apply.setValue(2); p_apply.setLabelText(tr('3/6 Processing HD covers and formats...', '3/6 Traitement des couvertures HD et formats...')); QApplication.processEvents()
                     if self.chk_cov.isChecked():
                         c_map = get_cov_upd()
                         if c_map:
@@ -297,13 +311,14 @@ class LibraryCleanerAction(InterfaceAction):
                             if _created: open(os.path.join(_cov_dir, 'created.txt'), 'w', encoding='utf-8').write('\n'.join(_created))
                             db.set_cover(c_map)
                     if sel_mobi: db.remove_formats(sel_mobi)
-                    p_apply.setValue(3); p_apply.setLabelText(tr('4/4 Merging authors and duplicates...', '4/4 Fusion des auteurs et doublons...')); QApplication.processEvents()
+                    p_apply.setValue(3); p_apply.setLabelText(tr('4/6 Merging authors...', '4/6 Fusion des auteurs...')); QApplication.processEvents()
                     if sel_am:
                         for bid in db.all_book_ids():
                             cur = sel_a.get(bid, db.field_for('authors', bid))
                             nxt = tuple(dict.fromkeys(sel_am.get(a, a) for a in cur))
                             if nxt != db.field_for('authors', bid): sel_a[bid] = nxt
                     if sel_a: db.set_field('authors', sel_a)
+                    p_apply.setValue(4); p_apply.setLabelText(tr('5/6 Merging duplicate books...', '5/6 Fusion des doublons...')); QApplication.processEvents()
                     parent = {b['id']: b['id'] for b in books}
                     def find(x):
                         while parent[x] != x: parent[x] = parent[parent[x]]; x = parent[x]
@@ -321,10 +336,14 @@ class LibraryCleanerAction(InterfaceAction):
                         keep = grp[0]['id']
                         for dup in grp[1:]:
                             for fmt in db.formats(dup['id']):
-                                if fmt not in db.formats(keep): db.add_format(keep, fmt, db.format(dup['id'], fmt, as_file=True), run_hooks=False)
+                                if fmt not in db.formats(keep):
+                                    db.add_format(keep, fmt, db.format(dup['id'], fmt, as_file=True), run_hooks=False)
+                                    _added_fmts.append((keep, fmt))
                             to_del.add(dup['id'])
+                    if _added_fmts: open(os.path.join(_lib, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps(_added_fmts))
+                    p_apply.setValue(5); p_apply.setLabelText(tr('6/6 Moving merged duplicates to trash...', '6/6 Déplacement des doublons vers la corbeille...')); QApplication.processEvents()
                     if to_del: db.remove_books(to_del)
-                    p_apply.setValue(4); QApplication.processEvents()
+                    p_apply.setValue(6); QApplication.processEvents()
                 finally:
                     p_apply.close()
                 self.gui.library_view.model().refresh()
