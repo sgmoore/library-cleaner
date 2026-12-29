@@ -26,7 +26,7 @@ TAG_MAP = {
     'classique': 'Classics', 'classiques': 'Classics', 'classics': 'Classics',
     'cuisine': 'Cooking & Food', 'cooking': 'Cooking & Food', 'cookbook': 'Cooking & Food', 'cookbooks': 'Cooking & Food',
 }
-JUNK_TAG_RE = re.compile(r'^(?:from:|lang:|state:|length:|genre:|diffus\u00e9 par|team\s*alexandriz|alexandriz|dcp|b00k|v4v|gooner|d3ad|nogrp|sanet|mobilism|myanonamouse|libgen|z-?library|retail(?:\s*(?:epub|mobi|azw3?))?|fixed|repack|proper|unproofed|proofed|scanned|converted|non\s*lu|unread|to-?read|currently-?reading|rl\d+|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|epub|kepub|mobi|azw3?|pdf|ebooks?|ocr|calibre|kindle|kobo|nook|audible|kindle\s+unlimited|nyt\s+bestseller|new\s+york\s+times\s+bestseller|[a-z]{3}\d{6}|french|english|german|spanish|italian|fr$|en$|de$|es$|it$)', re.I)
+JUNK_TAG_RE = re.compile(r'^(?:from:|lang:|state:|length:|genre:|diffus\u00e9 par|team\s*alexandriz|alexandriz|dcp|b00k|v4v|gooner|d3ad|nogrp|sanet|mobilism|myanonamouse|libgen|z-?library|retail(?:\s*(?:epub|mobi|azw3?))?|fixed|repack|proper|unproofed|proofed|scanned|converted|non\s*lu|unread|to-?read|currently-?reading|rl\d+|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}|epub|kepub|mobi|azw3?|pdf|ebooks?|ocr|calibre|kindle|kobo|nook|audible|kindle\s+unlimited|nyt\s+bestseller|new\s+york\s+times\s+bestseller|[a-z]{3}\d{6}|french|english|german|spanish|italian|fr$|en$|de$|es$|it$)', re.I)
 ROMAN_RE = re.compile(r'\b(?:xvi?|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)\b', re.I)
 SUFFIX_RE = re.compile(r'(?:\s*\((?:[^()]*(?:roman|nouvelle|r\u00e9cit|essai|thriller|policier|novel|tome|livre|book|part|vol|folio|poche|seuil|grasset|actes\s+sud|corrig|int\u00e9grale|retail|unabridged|\b(?:19|20)\d{2}\b)[^()]*)\))+\s*$|(?<!et autres)(?<!and other)\s*(?::\s*|\s+-\s+|,\s*)(?:roman|romans|nouvelles?|r\u00e9cit|essai|thriller|policier|a\s+novel|novel|novella|stories|short\s+stories|retail|unabridged|tome\s*\d+|livre\s*\d+|book\s*\d+|part\s*\d+|vol(?:ume)?\.?\s*\d+)\s*$', re.I)
 PREFIX_RE = re.compile(r'^(?:det_|\d{1,3}-(?:19|20)\d{2}-|[A-Za-z\u00c0-\u00ff\'\s\.\-]+?\s*-\s*(?:T(?:ome)?|B(?:ook)?)?\s*\d+\s*-\s*|(?:T(?:ome|I)?|Book|Vol\.?)\s*\d*\s*[\-\u2013]\s*|\d+\s*-\s*)(.+)$', re.I)
@@ -45,7 +45,7 @@ def is_mono_pseudo(auths, acounts=None):
 
 def clean_title(t):
     t = html.unescape(t or '').strip()
-    m_inv = re.match(r'^(.+?),\s*(Le|La|Les|L\'|Un|Une)$', t)
+    m_inv = re.match(r'^(.+?),\s*(Le|La|Les|L\'|Un|Une|The|A|An)$', t)
     if m_inv: t = (m_inv.group(2) + ('' if m_inv.group(2).endswith("'") else ' ') + m_inv.group(1)).strip()
     t = re.sub(r'^det_', '', t, flags=re.I)
     t = SUFFIX_RE.sub('', t)
@@ -264,9 +264,9 @@ def scan_epubs_parallel(db):
             det = "fra" if (f >= 15 and f > e * 3) else ("eng" if (e >= 15 and e > f * 3) else None)
             if (not langs or "und" in langs) and (det or opf_lang):
                 lang_upd[bid] = (det or opf_lang,)
-            elif det and langs == ("eng",) and det == "fra":
+            elif det and langs == ("eng",) and det == "fra" and opf_lang != "eng":
                 lang_upd[bid] = ("fra",)
-            elif det and langs == ("fra",) and det == "eng":
+            elif det and langs == ("fra",) and det == "eng" and opf_lang != "fra":
                 lang_upd[bid] = ("eng",)
         if need_date:
             if not yr:

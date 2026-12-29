@@ -133,6 +133,13 @@ class LibraryCleanerAction(InterfaceAction):
             b_all.clicked.connect(lambda: set_visible_checks(Qt.CheckState.Checked))
             b_none.clicked.connect(lambda: set_visible_checks(Qt.CheckState.Unchecked))
             txt_filter.textChanged.connect(apply_filter)
+            cov_state = {'data': None}
+            def get_cov_upd():
+                if cov_state['data'] is None:
+                    pc = QProgressDialog(tr('Scanning EPUB covers...', 'Analyse des couvertures dans les EPUB...'), None, 0, 0, dlg)
+                    pc.setWindowModality(Qt.WindowModality.WindowModal); pc.setMinimumDuration(0); QApplication.processEvents()
+                    c1 = upgrade_covers_from_epub(db); _, c2 = polish_publishers_and_small_covers(db); c1.update(c2); cov_state['data'] = c1; pc.close()
+                return cov_state['data']
             def update_summary():
                 apply_filter()
                 tot = sum(len(get_checked_keys(k)) for k in cat_nodes if k != 'mobi' or self.chk_mobi.isChecked())
@@ -150,13 +157,7 @@ class LibraryCleanerAction(InterfaceAction):
                         lines.append(f"{cn}\t{ck}\t{ch.text(0)}\t{ch.text(1)}\t{ch.text(2)}")
                 open(fn, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
                 QMessageBox.information(dlg, 'Library Cleaner', tr(f'Dry-run report exported to:\n{fn}', f'Rapport dry-run exporté vers :\n{fn}'))
-            cov_state = {'data': None}
-            def get_cov_upd():
-                if cov_state['data'] is None:
-                    pc = QProgressDialog(tr('Scanning EPUB covers...', 'Analyse des couvertures dans les EPUB...'), None, 0, 0, dlg)
-                    pc.setWindowModality(Qt.WindowModality.WindowModal); pc.setMinimumDuration(0); QApplication.processEvents()
-                    c1 = upgrade_covers_from_epub(db); _, c2 = polish_publishers_and_small_covers(db); c1.update(c2); cov_state['data'] = c1; pc.close()
-                return cov_state['data']
+
             hb = QHBoxLayout()
             b_exp = QPushButton(tr('Export Dry-Run Report (.tsv)', 'Exporter le rapport Dry-Run (.tsv)')); b_exp.clicked.connect(export_dry_run); hb.addWidget(b_exp)
             b1 = QPushButton(tr('Back Up and Apply Selected Changes', 'Sauvegarder et Appliquer la Sélection')); hb.addWidget(b1); l1.addLayout(hb)
@@ -216,6 +217,8 @@ class LibraryCleanerAction(InterfaceAction):
                             shutil.move(disk_by_id[bid], dest)
                             restored += 1
                             try:
+                                _ds = os.path.join(old_parent, '.DS_Store')
+                                if os.path.exists(_ds): os.remove(_ds)
                                 os.rmdir(old_parent)
                             except OSError:
                                 pass
@@ -289,6 +292,14 @@ class LibraryCleanerAction(InterfaceAction):
                     _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db')); _bak_dst = sqlite3.connect(os.path.join(_lib, f'metadata.db.bak_{_ts}'))
                     try: _bak_src.backup(_bak_dst)
                     finally: _bak_dst.close(); _bak_src.close()
+                    _old_baks = sorted(p for p in glob.glob(os.path.join(_lib, 'metadata.db.bak_[0-9]*')) if re.search(r'metadata\.db\.bak_\d+$', p))
+                    for _ob in _old_baks[:-5]:
+                        _ots = _ob.rsplit('_', 1)[-1]
+                        try: os.remove(_ob)
+                        except OSError: pass
+                        shutil.rmtree(os.path.join(_lib, f'.library_cleaner_cov_{_ots}'), ignore_errors=True)
+                        try: os.remove(os.path.join(_lib, f'.library_cleaner_fmt_{_ots}.json'))
+                        except OSError: pass
                     p_apply.setValue(1); p_apply.setLabelText(tr('2/6 Updating metadata fields...', '2/6 Mise à jour des métadonnées...')); QApplication.processEvents()
                     for fld, data in [('title', sel_t), ('languages', sel_lang), ('pubdate', sel_pubd), ('series', sel_ser), ('publisher', sel_pub), ('identifiers', sel_id), ('tags', sel_tags), ('comments', sel_comm)]:
                         if data:
@@ -335,11 +346,24 @@ class LibraryCleanerAction(InterfaceAction):
                         grp.sort(key=lambda x: (not (len(x['auths'])==1 and BAD_RE.match(x['auths'][0])), not is_mono_pseudo(x['auths'], acounts), max((acounts[a] for a in x['auths']), default=0), 'KEPUB' in x['fmts'], x['raw_t'] != strip_accents(x['raw_t']), len(x['fmts']), -x['id']), reverse=True)
                         keep = grp[0]['id']
                         for dup in grp[1:]:
-                            for fmt in db.formats(dup['id']):
+                            did = dup['id']
+                            for fmt in db.formats(did):
                                 if fmt not in db.formats(keep):
-                                    db.add_format(keep, fmt, db.format(dup['id'], fmt, as_file=True), run_hooks=False)
+                                    db.add_format(keep, fmt, db.format(did, fmt, as_file=True), run_hooks=False)
                                     _added_fmts.append((keep, fmt))
-                            to_del.add(dup['id'])
+                            kt = list(db.field_for('tags', keep) or ())
+                            nt = list(dict.fromkeys(kt + list(db.field_for('tags', did) or ())))
+                            if len(nt) > len(kt): db.set_field('tags', {keep: nt})
+                            if not db.field_for('comments', keep) and db.field_for('comments', did):
+                                db.set_field('comments', {keep: db.field_for('comments', did)})
+                            if not db.field_for('series', keep) and db.field_for('series', did):
+                                db.set_field('series', {keep: db.field_for('series', did)})
+                                db.set_field('series_index', {keep: db.field_for('series_index', did)})
+                            ki = dict(db.field_for('identifiers', keep) or {})
+                            di = dict(db.field_for('identifiers', did) or {})
+                            if any(k not in ki for k in di):
+                                di.update(ki); db.set_field('identifiers', {keep: di})
+                            to_del.add(did)
                     if _added_fmts: open(os.path.join(_lib, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps(_added_fmts))
                     p_apply.setValue(5); p_apply.setLabelText(tr('6/6 Moving merged duplicates to trash...', '6/6 Déplacement des doublons vers la corbeille...')); QApplication.processEvents()
                     if to_del: db.remove_books(to_del)
