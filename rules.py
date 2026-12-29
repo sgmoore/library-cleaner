@@ -53,18 +53,6 @@ def clean_title(t):
     if m_pre and len(norm(m_pre.group(1))) >= 5: t = m_pre.group(1).strip()
     return t
 
-FIRST_NAMES_SWAP = {
-    'jean', 'pierre', 'jacques', 'michel', 'andre', 'andree', 'philippe', 'alain', 'bernard',
-    'marie', 'anne', 'sophie', 'claire', 'jeanne', 'francoise', 'nicolas', 'eric',
-    'stephane', 'christophe', 'patrick', 'daniel', 'danielle', 'marc', 'luc', 'julien',
-    'olivier', 'thierry', 'bruno', 'christian', 'gerard', 'claude', 'henri', 'louis', 'charles', 'robert',
-    'john', 'james', 'william', 'michael', 'richard', 'edward', 'stephen', 'peter', 'mark',
-    'sarah', 'emily', 'anna', 'laura', 'elisabeth', 'elizabeth', 'catherine', 'nathalie', 'isabelle', 'sylvie',
-    'barbara', 'agatha', 'isaac', 'arthur', 'frank', 'philip', 'ursula', 'robin', 'terry',
-    'neil', 'douglas', 'dan', 'kim', 'stanley', 'orson', 'scott', 'walter', 'alfred', 'jules', 'victor', 'emile',
-    'alexandre', 'georges', 'albert', 'marcel', 'antoine', 'guillaume', 'maxime', 'alexis', 'romain', 'vincent',
-    'fouad', 'primo', 'osamu', 'will', 'mohamed', 'nelson', 'candy', 'yann', 'maggie', 'camilla', 'shane',
-}
 
 def clean_authors(auths):
     out = []
@@ -78,12 +66,8 @@ def clean_authors(auths):
                 part = part.replace(')', '')
             if ')' not in part:
                 part = part.replace('(', '')
-            part = re.sub(r'\b([A-Za-zÀ-ÿ])\.([A-Za-zÀ-ÿ])\.', r'\1. \2.', part).strip()
-            words = part.split()
-            if len(words) == 2 and ',' not in part and '.' not in words[0] and '-' not in words[0]:
-                w0, w1 = strip_accents(words[0]).lower(), strip_accents(words[1]).lower()
-                if w1 in FIRST_NAMES_SWAP and w0 not in FIRST_NAMES_SWAP and len(w0) >= 3:
-                    part = f"{words[1]} {words[0]}"
+            part = re.sub(r',(?!\s)', ', ', part)
+            part = re.sub(r'\b([A-Za-zÀ-ÿ])\.(?=[A-Za-zÀ-ÿ])', r'\1. ', part).strip()
             if part and part not in out:
                 out.append(part)
     return tuple(out) if out else auths
@@ -122,7 +106,8 @@ ALIEN_TITLE_RE = re.compile(r"\b(accord national|convention collective|d[eé]cre
 def clean_author_case(name):
     if not name or len(name) > 45 or "|" in name: return name
     s = re.sub(r"\s+\.([A-ZÀ-Ý])\.", r" \1.", name.strip())
-    s = re.sub(r"\b([A-ZÀ-Ý])\.([A-ZÀ-Ý])\.", r"\1. \2.", s)
+    s = re.sub(r",(?!\s)", ", ", s)
+    s = re.sub(r"\b([A-ZÀ-Ý])\.(?=[A-ZÀ-Ý])", r"\1. ", s)
     s = re.sub(r"\b([A-ZÀ-Ý])\.([A-ZÀ-Ý])\b", r"\1. \2.", s)
     out = []
     parts = s.split()
@@ -145,7 +130,7 @@ def clean_author_case(name):
                     c2 = core.upper() + "."
                 elif i == 0 and len(parts) >= 3 and core.lower() in {'a', 'à', 'y', 'ô'}:
                     c2 = core.upper()
-                elif (core.isupper() or (0 < i < len(parts) - 1)) and (i < len(parts) - 1 or len(parts) == 1):
+                elif core.lower() not in {'a', 'à', 'y', 'ô'} and (core.isupper() or (0 < i < len(parts) - 1)) and (i < len(parts) - 1 or len(parts) == 1):
                     c2 = core.upper() + "."
                 else:
                     c2 = core
