@@ -1,6 +1,6 @@
 import glob, html, json, os, re, shutil, sqlite3, time
 from collections import defaultdict
-from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, Qt
+from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, QBrush, QColor, Qt
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
 from calibre_plugins.library_cleaner import LibraryCleanerPlugin
@@ -93,17 +93,22 @@ class LibraryCleanerAction(InterfaceAction):
             add_cat('tags', 'Tags', 'Tags', [(b, b_lbl(b), snip(', '.join(db.field_for('tags', b) or ())), snip(', '.join(v))) for b, v in sorted(tags_upd.items())])
             add_cat('comments', 'Summaries', 'Résumés', [(b, b_lbl(b), snip(db.field_for('comments', b)), snip(v) if v else tr('(fake summary cleared)', '(faux résumé effacé)')) for b, v in sorted(comm_upd.items())])
             add_cat('mobi', 'Redundant MOBI/PRC', 'MOBI/PRC redondants', [(b, b_lbl(b), ', '.join(fmts), tr('Remove MOBI/PRC (EPUB kept)', 'Supprimer MOBI/PRC (EPUB conservé)')) for b, fmts in sorted(mobi_candidates.items())])
+            b_warn, b_info = QBrush(QColor('#e06d06')), QBrush(QColor('#2b7de9'))
             info_groups = [
-                ('Text / OCR glitches', 'Anomalies Texte / OCR', [(b_lbl(bid), f"{cnt} glitches", ', '.join(ex)) for cnt, bid, astr, t, ex in broken_ocr]),
-                ('Non-books & T/A swaps', 'Intrus & Inversions T/A', [(f"[{ {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}.get(k, k) }] {b_lbl(bid)}", astr, t) for k, bid, astr, t in aliens]),
-                ('Series volume conflicts', 'Conflits de tomes', [(f"{sn} #{si}", f"IDs: {', '.join(map(str, bs))}", tr('Manual review', 'Vérification manuelle')) for sn, si, bs in ser_dups]),
+                ('Text / OCR glitches', 'Anomalies Texte / OCR', b_warn, [(b_lbl(bid), f"{cnt} glitches", ', '.join(ex), b_warn, f"{b_lbl(bid)} ({cnt} glitches)\n" + "\n".join(ex)) for cnt, bid, astr, t, ex in broken_ocr]),
+                ('Non-books & T/A swaps', 'Intrus & Inversions T/A', b_warn if any(k == 'alien' for k, *_ in aliens) else b_info, [(f"[{ {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}.get(k, k) }] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn if k == 'alien' else b_info, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}") for k, bid, astr, t in aliens]),
+                ('Series volume conflicts', 'Conflits de tomes', b_info, [(f"{sn} #{si}", f"IDs: {', '.join(map(str, bs))}", tr('Manual review', 'Vérification manuelle'), b_info, "") for sn, si, bs in ser_dups]),
             ]
-            info_rows = sum(len(g[2]) for g in info_groups)
-            for le, lf, grows in info_groups:
+            info_rows = sum(len(g[3]) for g in info_groups)
+            for le, lf, pbr, grows in info_groups:
                 if not grows: continue
                 pi = QTreeWidgetItem(tree, [f"{tr(le, lf)} ({len(grows)})", "", ""])
-                fi = pi.font(0); fi.setBold(True); pi.setFont(0, fi)
-                for c0, c1, c2 in grows: QTreeWidgetItem(pi, [c0, c1, c2])
+                fi = pi.font(0); fi.setBold(True); pi.setFont(0, fi); pi.setForeground(0, pbr)
+                for c0, c1, c2, cbr, tip in grows:
+                    ci = QTreeWidgetItem(pi, [c0, c1, c2])
+                    for col in range(3):
+                        ci.setForeground(col, cbr)
+                        if tip: ci.setToolTip(col, tip)
             def get_checked_keys(cat):
                 p = cat_nodes.get(cat)
                 return {p.child(i).data(0, Qt.ItemDataRole.UserRole)[1] for i in range(p.childCount()) if p.child(i).checkState(0) == Qt.CheckState.Checked} if p else set()
