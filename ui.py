@@ -41,6 +41,8 @@ class LibraryCleanerAction(InterfaceAction):
             tree.setHeaderLabels([tr('Category / Book', 'Catégorie / Livre'), tr('Current Value', 'Valeur actuelle'), tr('Proposed Value', 'Valeur proposée')])
             tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
             tree.setColumnWidth(1, 230); tree.setColumnWidth(2, 230); l1.addWidget(tree)
+            self.chk_init = QCheckBox(tr('Space author initials (e.g. H.Y. → H. Y.)', 'Espacer les initiales des auteurs (ex. H.Y. → H. Y.)'))
+            self.chk_init.setChecked(True); l1.addWidget(self.chk_init)
             self.chk_cov = QCheckBox(tr('Also replace missing or low-res covers (< 300x450) from EPUB', 'Remplacer aussi les couvertures manquantes ou basse résolution (< 300x450) depuis l\'EPUB'))
             l1.addWidget(self.chk_cov)
             self.chk_mobi = QCheckBox(tr('Also remove unencrypted redundant MOBI/PRC when EPUB exists', 'Purger aussi les MOBI/PRC non chiffrés redondants si un EPUB existe'))
@@ -173,7 +175,33 @@ class LibraryCleanerAction(InterfaceAction):
                 tot = sum(len(get_checked_keys(k)) for k in cat_nodes if k != 'mobi' or self.chk_mobi.isChecked())
                 cs = tr('included (on apply)', 'incluses (au clic)') if self.chk_cov.isChecked() else tr('off', 'non')
                 lbl_hdr.setText(tr(f"<b>Selected: {tot}</b> | Titles: {len(t_fix)} | Authors: {len(a_fix)}+{len(a_merges)} | Dups: {len(pairs)} | Lang: {len(lang_fix)} | Dates: {len(pub_fix)} | Series: {len(ser_upd)} | Pub: {len(pub_clean)} | IDs: {len(id_upd)} (recycled: {amz_recycled}) | Tags: {len(tags_upd)} | Summaries: {len(comm_upd)} | Covers: {cs} | Alerts: {info_rows}", f"<b>Sélectionnés : {tot}</b> | Titres : {len(t_fix)} | Auteurs : {len(a_fix)}+{len(a_merges)} | Doublons : {len(pairs)} | Langues : {len(lang_fix)} | Dates : {len(pub_fix)} | Séries : {len(ser_upd)} | Éditeurs : {len(pub_clean)} | IDs : {len(id_upd)} (recyclés : {amz_recycled}) | Tags : {len(tags_upd)} | Résumés : {len(comm_upd)} | Couvertures : {cs} | Alertes : {info_rows}"))
-            tree.itemChanged.connect(lambda *_: update_summary()); self.chk_cov.toggled.connect(update_summary); self.chk_mobi.toggled.connect(update_summary); update_summary()
+            base_a_merges = dict(a_merges)
+            def rebuild_authors_for_initials():
+                sp = self.chk_init.isChecked()
+                sb = tree.verticalScrollBar(); scroll_pos = sb.value()
+                exp_state = {k: nd.isExpanded() for k, nd in cat_nodes.items()}
+                a_fix.clear(); a_merges.clear()
+                for _b in db.all_book_ids():
+                    _cur = db.field_for('authors', _b)
+                    _nxt = tuple(clean_author_case(x, sp) for x in clean_authors(_cur, sp))
+                    if _nxt != _cur: a_fix[_b] = _nxt
+                for sr, ds in base_a_merges.items():
+                    ds2 = ds if sp else re.sub(r'\b([A-Za-zÀ-ÿ])\.\s+(?=[A-Za-zÀ-ÿ]\.)', r'\1.', ds)
+                    if sr != ds2: a_merges[sr] = ds2
+                tree.blockSignals(True); tree.setUpdatesEnabled(False)
+                for _k, _le, _lf, _rows in [('authors', 'Authors cleaned', 'Auteurs nettoyés', [(b, b_lbl(b), ', '.join(db.field_for('authors', b) or ()), ', '.join(v)) for b, v in sorted(a_fix.items())]), ('a_merges', 'Authors merged', 'Auteurs fusionnés', [(sr, f"{sr} -> {ds}", sr, ds) for sr, ds in sorted(a_merges.items())])]:
+                    _p = cat_nodes.get(_k)
+                    if not _p: continue
+                    _unchecked = {_p.child(i).data(0, Qt.ItemDataRole.UserRole)[1] for i in range(_p.childCount()) if _p.child(i).checkState(0) == Qt.CheckState.Unchecked}
+                    _p.takeChildren(); _p.setText(0, f"{tr(_le, _lf)} ({len(_rows)})"); _p.setHidden(len(_rows) == 0)
+                    for ik, c0, c1, c2 in _rows:
+                        ch = QTreeWidgetItem(_p, [c0, c1, c2]); ch.setFlags(ch.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                        ch.setCheckState(0, Qt.CheckState.Unchecked if ik in _unchecked else Qt.CheckState.Checked); ch.setData(0, Qt.ItemDataRole.UserRole, (_k, ik))
+                tree.setUpdatesEnabled(True); tree.blockSignals(False); update_summary()
+                for k, was_exp in exp_state.items():
+                    if k in cat_nodes: cat_nodes[k].setExpanded(was_exp)
+                QApplication.processEvents(); sb.setValue(scroll_pos)
+            tree.itemChanged.connect(lambda *_: update_summary()); self.chk_init.toggled.connect(rebuild_authors_for_initials); self.chk_cov.toggled.connect(update_summary); self.chk_mobi.toggled.connect(update_summary); update_summary()
             def export_dry_run():
                 fn, _ = QFileDialog.getSaveFileName(dlg, tr('Export Dry-Run Report', 'Exporter le rapport Dry-Run'), os.path.expanduser('~/library_cleaner_dry_run.tsv'), 'TSV / Text (*.tsv *.txt)')
                 if not fn: return

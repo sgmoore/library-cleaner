@@ -96,7 +96,7 @@ COMMON_FIRST_NAMES = {
     'alexandre', 'georges', 'albert', 'marcel', 'antoine', 'guillaume', 'maxime', 'alexis', 'romain', 'vincent',
 }
 
-def find_author_merges(db):
+def find_author_merges(db, space_initials=True):
     rows = [(db.get_item_id('authors', n), n, len(db.books_for_field('authors', db.get_item_id('authors', n)))) for n in db.all_field_names('authors')]
     def toks(s):
         return re.findall(r'[a-z0-9]+', strip_accents(s.lower()))
@@ -114,7 +114,7 @@ def find_author_merges(db):
             not_inverted and not n.endswith('.'),
             not bool(re.search(r'\b[A-Z]{2,3}\b', n)),
             dotted_initials,
-            spaced_initials,
+            spaced_initials if space_initials else (not spaced_initials),
             bool(t and len(t[0]) > 1) and cnt >= 2,
             has_middle_init and cnt >= 2,
             n != strip_accents(n),

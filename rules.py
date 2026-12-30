@@ -54,7 +54,7 @@ def clean_title(t):
     return t
 
 
-def clean_authors(auths):
+def clean_authors(auths, space_initials=True):
     out = []
     for a in auths:
         raw_s = html.unescape(a)
@@ -67,7 +67,7 @@ def clean_authors(auths):
             if ')' not in part:
                 part = part.replace('(', '')
             part = re.sub(r',(?!\s)', ', ', part)
-            part = re.sub(r'\b([A-Za-zÀ-ÿ])\.(?=[A-Za-zÀ-ÿ])', r'\1. ', part).strip()
+            part = (re.sub(r'\b([A-Za-zÀ-ÿ])\.(?=[A-Za-zÀ-ÿ])', r'\1. ', part) if space_initials else re.sub(r'\b([A-Za-zÀ-ÿ])\.\s+(?=[A-Za-zÀ-ÿ]\.)', r'\1.', part)).strip()
             if part and part not in out:
                 out.append(part)
     return tuple(out) if out else auths
@@ -103,12 +103,15 @@ AUTHOR_PARTICLES = {"de", "du", "des", "van", "von", "der", "den", "da", "del", 
 ALIEN_AUTH_RE = re.compile(r"(?:\b(minist[eè]re|inspection\s+du\s+travail|d[eé]partemental|syndicat|secr[eé]tariat|pr[eé]fecture)\b|^(kindle|amazon|calibre|microsoft|adobe|apple|unknown|inconnu|auteur inconnu)$)", re.I)
 ALIEN_TITLE_RE = re.compile(r"\b(accord national|convention collective|d[eé]cret\s+n°|arr[eê]t[eé]\s+du\b|circulaire\s+n°|guide d['’]utilisation\s+(?:du|de|des|pour)\b|comit[eé] de concertation|projet d'accord|propri[eé]t[eé] titre|votre kindle)\b", re.I)
 
-def clean_author_case(name):
+def clean_author_case(name, space_initials=True):
     if not name or len(name) > 45 or "|" in name: return name
     s = re.sub(r"\s+\.([A-ZÀ-Ý])\.", r" \1.", name.strip())
     s = re.sub(r",(?!\s)", ", ", s)
-    s = re.sub(r"\b([A-ZÀ-Ý])\.(?=[A-ZÀ-Ý])", r"\1. ", s)
-    s = re.sub(r"\b([A-ZÀ-Ý])\.([A-ZÀ-Ý])\b", r"\1. \2.", s)
+    if space_initials:
+        s = re.sub(r"\b([A-ZÀ-Ý])\.(?=[A-ZÀ-Ý])", r"\1. ", s)
+        s = re.sub(r"\b([A-ZÀ-Ý])\.([A-ZÀ-Ý])\b", r"\1. \2.", s)
+    else:
+        s = re.sub(r"\b([A-ZÀ-Ý])\.\s+(?=[A-ZÀ-Ý]\.)", r"\1.", s)
     out = []
     parts = s.split()
     for i, part in enumerate(parts):
@@ -135,8 +138,9 @@ def clean_author_case(name):
                 else:
                     c2 = core
                 fsub.append(pre_p + c2 + post_p)
-            elif len(core) == 2 and core[0].isalpha() and core[1] == ".":
-                fsub.append(pre_p + core[0].upper() + "." + post_p)
+            elif re.fullmatch(r'(?:[A-Za-zÀ-ÿ]\.)+[A-Za-zÀ-ÿ]?', core):
+                letters = [c.upper() for c in core if c.isalpha()]
+                fsub.append(pre_p + '.'.join(letters) + '.' + post_p)
             elif (core.isupper() or core.islower()) and len(core) >= 2 and any(c.isalpha() for c in core) and not any(c.isdigit() for c in core):
                 c2 = core.lower() if (((i > 0 or ',' in name) and core.lower() in AUTHOR_PARTICLES) or (len(parts) >= 4 and core.lower() in {'nos','vos','ses','le','la','les','un','une','et','ou'})) else core.capitalize()
                 fsub.append(pre_p + c2 + post_p)
