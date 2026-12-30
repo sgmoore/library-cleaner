@@ -4,7 +4,7 @@ from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, 
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
 from calibre_plugins.library_cleaner import LibraryCleanerPlugin
-from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, clean_all_identifiers, polish_publishers_and_small_covers
+from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, clean_all_identifiers, polish_publishers_and_small_covers, check_disk_integrity
 from calibre_plugins.library_cleaner.dedup import find_duplicates, find_author_merges
 
 IS_FR = (get_lang() or '').lower().startswith('fr')
@@ -50,6 +50,7 @@ class LibraryCleanerAction(InterfaceAction):
             aliens = find_alien_books(db)
             prog.setValue(1); prog.setLabelText(tr('2/6 Parallel EPUB scan...', '2/6 Analyse parallèle des EPUB...')); QApplication.processEvents()
             broken_ocr, lang_fix, pub_fix, bad_books = scan_epubs_parallel(db)
+            disk_issues = check_disk_integrity(db)
             prog.setValue(3); prog.setLabelText(tr('4/6 Series, publishers & tags...', '4/6 Séries, éditeurs et tags...')); QApplication.processEvents()
             ser_upd, _ = find_series_merges(db); ser_dups = find_duplicate_series_indices(db)
             pub_clean, subcoll_tags, isbn_upd, _, _ = clean_publishers_and_isbns(db)
@@ -113,7 +114,9 @@ class LibraryCleanerAction(InterfaceAction):
             add_cat('mobi', 'Redundant MOBI/PRC', 'MOBI/PRC redondants', [(b, b_lbl(b), ', '.join(fmts), tr('Remove MOBI/PRC (EPUB kept)', 'Supprimer MOBI/PRC (EPUB conservé)')) for b, fmts in sorted(mobi_candidates.items())])
             b_warn, b_info = QBrush(QColor('#e06d06')), QBrush(QColor('#2b7de9'))
             bad_lbl = {'no_fmt': tr('NO FORMAT', 'SANS FORMAT'), 'fake_mobi': tr('FAKE EPUB: MOBI', 'FAUX EPUB : MOBI'), 'fake_pdf': tr('FAKE EPUB: PDF', 'FAUX EPUB : PDF'), 'bad_zip': tr('CORRUPT EPUB', 'EPUB CORROMPU')}
+            disk_lbl = {'missing_file': tr('MISSING FILE', 'FICHIER MANQUANT'), 'orphan_book': tr('ORPHAN FOLDER', 'DOSSIER ORPHELIN'), 'orphan_author': tr('EMPTY AUTHOR DIR', 'DOSSIER AUTEUR VIDE'), 'untracked_file': tr('UNTRACKED FILE', 'FICHIER NON RÉFÉRENCÉ')}
             info_groups = [
+                ('Disk / SQLite integrity', 'Intégrité Disque / SQLite', b_warn, [(f"[{disk_lbl.get(k, k)}] {b_lbl(bid) if bid else path_str}", path_str, info_str, b_warn, f"[{disk_lbl.get(k, k)}]\n{path_str}\n{info_str}") for k, bid, path_str, info_str in disk_issues]),
                 ('Empty books & invalid EPUBs', 'Fiches sans format & faux EPUB', b_warn, [(f"[{bad_lbl.get(k, k)}] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}") for k, bid, astr, t in bad_books]),
                 ('Text / OCR glitches', 'Anomalies Texte / OCR', b_warn, [(b_lbl(bid), f"{cnt} glitches", ', '.join(ex), b_warn, f"{b_lbl(bid)} ({cnt} glitches)\n" + "\n".join(ex)) for cnt, bid, astr, t, ex in broken_ocr]),
                 ('Non-books & T/A swaps', 'Intrus & Inversions T/A', b_warn if any(k == 'alien' for k, *_ in aliens) else b_info, [(f"[{ {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}.get(k, k) }] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn if k == 'alien' else b_info, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}") for k, bid, astr, t in aliens]),

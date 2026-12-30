@@ -703,3 +703,42 @@ def polish_publishers_and_small_covers(db):
                 except Exception:
                     pass
     return pub_upd, cov_upd
+
+def check_disk_integrity(db):
+    lib_dir = getattr(db, 'library_path', None) or db.backend.library_path
+    if not lib_dir or not os.path.isdir(lib_dir): return []
+    nfc = lambda x: unicodedata.normalize('NFC', x)
+    expected_books, expected_files, meta = {}, {}, {}
+    for bid in db.all_book_ids():
+        rel = nfc((db.field_for('path', bid) or '').replace('\\', '/').strip('/'))
+        if rel: expected_books[bid] = rel
+        t = db.field_for('title', bid) or ''; au = ', '.join(db.field_for('authors', bid) or ())
+        meta[bid] = (t, au)
+        for fmt in db.formats(bid):
+            ap = db.format_abspath(bid, fmt)
+            rf = nfc(os.path.relpath(ap, lib_dir).replace('\\', '/')) if ap else (f"{rel}/{os.path.basename(rel)}.{fmt.lower()}" if rel else "")
+            if rf: expected_files[rf] = (bid, fmt)
+    issues, seen_files = [], set()
+    for a_ent in os.scandir(lib_dir):
+        if a_ent.name.startswith('.') or not a_ent.is_dir(follow_symlinks=False): continue
+        book_dirs = [b_ent for b_ent in os.scandir(a_ent.path) if not b_ent.name.startswith('.') and b_ent.is_dir(follow_symlinks=False)]
+        if not book_dirs:
+            issues.append(('orphan_author', 0, nfc(a_ent.name), '—'))
+            continue
+        for b_ent in book_dirs:
+            rel_b = nfc(f"{a_ent.name}/{b_ent.name}")
+            m = re.search(r'\((\d+)\)$', nfc(b_ent.name))
+            bid = int(m.group(1)) if m else 0
+            if not bid or expected_books.get(bid) != rel_b:
+                issues.append(('orphan_book', bid, rel_b, '—'))
+                continue
+            for f_ent in os.scandir(b_ent.path):
+                if f_ent.name.startswith('.') or not f_ent.is_file(follow_symlinks=False): continue
+                if f_ent.name.lower() in ('cover.jpg', 'metadata.opf'): continue
+                rel_f = nfc(f"{rel_b}/{f_ent.name}")
+                if rel_f in expected_files: seen_files.add(rel_f)
+                else: issues.append(('untracked_file', bid, rel_f, f"[{bid}] {meta[bid][0]} ({meta[bid][1]})"))
+    for rf, (bid, fmt) in sorted(expected_files.items()):
+        if rf not in seen_files:
+            issues.append(('missing_file', bid, f"{fmt}: {rf}", f"[{bid}] {meta[bid][0]} ({meta[bid][1]})"))
+    return issues
