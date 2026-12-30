@@ -218,8 +218,13 @@ def _inspect_single_epub(item):
                 m = COPY_DATE_RE.search(dtxt)
                 if m and 1800 <= int(m.group(1)) <= 2037: yr = int(m.group(1))
     except Exception:
-        pass
-    return bid, glitches, sample[:3000], yr, opf_lang
+        try:
+            with open(ep_path, 'rb') as _f: _h = _f.read(80)
+            bad_kind = 'fake_mobi' if _h[60:68] == b'BOOKMOBI' else ('fake_pdf' if _h.startswith(b'%PDF-') else 'bad_zip')
+        except Exception:
+            bad_kind = 'bad_zip'
+        return bid, glitches, "", None, None, bad_kind
+    return bid, glitches, sample[:3000], yr, opf_lang, None
 
 def scan_epubs_parallel(db):
     tasks, meta = [], {}
@@ -235,13 +240,15 @@ def scan_epubs_parallel(db):
         if "EPUB" in db.formats(bid):
             ep = db.format_abspath(bid, "EPUB")
             if ep and os.path.exists(ep): tasks.append((bid, ep, need_lang, need_date))
-    epub_res = {}
+    epub_res, bad_books = {}, []
     with ThreadPoolExecutor(max_workers=min(8, max(2, os.cpu_count() or 4))) as ex:
-        for bid, glitches, sample, yr, opf_lang in ex.map(_inspect_single_epub, tasks):
-            epub_res[bid] = (glitches, sample, yr, opf_lang)
+        for bid, glitches, sample, yr, opf_lang, bad_kind in ex.map(_inspect_single_epub, tasks):
+            epub_res[bid] = (glitches, sample, yr, opf_lang, bad_kind)
     broken, lang_upd, pub_upd = [], {}, {}
     for bid, (title, auths, langs, need_lang, need_date, desc) in meta.items():
-        glitches, sample, yr, opf_lang = epub_res.get(bid, ([], "", None, None))
+        if not db.formats(bid): bad_books.append(('no_fmt', bid, auths, title))
+        glitches, sample, yr, opf_lang, bad_kind = epub_res.get(bid, ([], "", None, None, None))
+        if bad_kind: bad_books.append((bad_kind, bid, auths, title))
         if len(glitches) >= 8: broken.append((len(glitches), bid, auths, title, glitches[:4]))
         if need_lang:
             txt = (title + " " + sample).strip()
@@ -262,7 +269,7 @@ def scan_epubs_parallel(db):
                 if md and 1800 <= int(md.group(1)) <= 2037: yr = int(md.group(1))
             if yr: pub_upd[bid] = datetime(yr, 1, 1, 12, 0, tzinfo=timezone.utc)
     broken.sort(reverse=True)
-    return broken, lang_upd, pub_upd
+    return broken, lang_upd, pub_upd, bad_books
 
 def _has_palmdoc_drm(path):
     try:

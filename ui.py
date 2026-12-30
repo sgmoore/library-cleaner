@@ -49,7 +49,7 @@ class LibraryCleanerAction(InterfaceAction):
             a_fix = {b: tuple(clean_author_case(x) for x in clean_authors(db.field_for('authors', b))) for b in db.all_book_ids() if tuple(clean_author_case(x) for x in clean_authors(db.field_for('authors', b))) != db.field_for('authors', b)}
             aliens = find_alien_books(db)
             prog.setValue(1); prog.setLabelText(tr('2/6 Parallel EPUB scan...', '2/6 Analyse parallèle des EPUB...')); QApplication.processEvents()
-            broken_ocr, lang_fix, pub_fix = scan_epubs_parallel(db)
+            broken_ocr, lang_fix, pub_fix, bad_books = scan_epubs_parallel(db)
             prog.setValue(3); prog.setLabelText(tr('4/6 Series, publishers & tags...', '4/6 Séries, éditeurs et tags...')); QApplication.processEvents()
             ser_upd, _ = find_series_merges(db); ser_dups = find_duplicate_series_indices(db)
             pub_clean, subcoll_tags, isbn_upd, _, _ = clean_publishers_and_isbns(db)
@@ -112,7 +112,9 @@ class LibraryCleanerAction(InterfaceAction):
             add_cat('comments', 'Summaries', 'Résumés', [(b, b_lbl(b), snip(db.field_for('comments', b)), snip(v) if v else tr('(fake summary cleared)', '(faux résumé effacé)')) for b, v in sorted(comm_upd.items())])
             add_cat('mobi', 'Redundant MOBI/PRC', 'MOBI/PRC redondants', [(b, b_lbl(b), ', '.join(fmts), tr('Remove MOBI/PRC (EPUB kept)', 'Supprimer MOBI/PRC (EPUB conservé)')) for b, fmts in sorted(mobi_candidates.items())])
             b_warn, b_info = QBrush(QColor('#e06d06')), QBrush(QColor('#2b7de9'))
+            bad_lbl = {'no_fmt': tr('NO FORMAT', 'SANS FORMAT'), 'fake_mobi': tr('FAKE EPUB: MOBI', 'FAUX EPUB : MOBI'), 'fake_pdf': tr('FAKE EPUB: PDF', 'FAUX EPUB : PDF'), 'bad_zip': tr('CORRUPT EPUB', 'EPUB CORROMPU')}
             info_groups = [
+                ('Empty books & invalid EPUBs', 'Fiches sans format & faux EPUB', b_warn, [(f"[{bad_lbl.get(k, k)}] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}") for k, bid, astr, t in bad_books]),
                 ('Text / OCR glitches', 'Anomalies Texte / OCR', b_warn, [(b_lbl(bid), f"{cnt} glitches", ', '.join(ex), b_warn, f"{b_lbl(bid)} ({cnt} glitches)\n" + "\n".join(ex)) for cnt, bid, astr, t, ex in broken_ocr]),
                 ('Non-books & T/A swaps', 'Intrus & Inversions T/A', b_warn if any(k == 'alien' for k, *_ in aliens) else b_info, [(f"[{ {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}.get(k, k) }] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn if k == 'alien' else b_info, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}") for k, bid, astr, t in aliens]),
                 ('Series volume conflicts', 'Conflits de tomes', b_info, [(f"{sn} #{si}", f"IDs: {', '.join(map(str, bs))}", tr('Manual review', 'Vérification manuelle'), b_info, "") for sn, si, bs in ser_dups]),
