@@ -84,7 +84,25 @@ class LibraryCleanerAction(InterfaceAction):
             add_cat('title', 'Titles cleaned', 'Titres nettoyés', [(b, b_lbl(b), snip(db.field_for('title', b)), snip(v)) for b, v in sorted(t_fix.items())])
             add_cat('authors', 'Authors cleaned', 'Auteurs nettoyés', [(b, b_lbl(b), ', '.join(db.field_for('authors', b) or ()), ', '.join(v)) for b, v in sorted(a_fix.items())])
             add_cat('a_merges', 'Authors merged', 'Auteurs fusionnés', [(s, f"{s} -> {d}", s, d) for s, d in sorted(a_merges.items())])
-            add_cat('pairs', 'Duplicate pairs', 'Paires de doublons', [(idx, f"[{', '.join(a['auths'])}] {a['id']} <-> {b['id']}", f"[{a['id']}] {snip(a['raw_t'], 42)}", f"[{b['id']}] {snip(b['raw_t'], 42)}") for idx, (a, b) in enumerate(pairs)])
+            def dup_rank(x):
+                return (not (len(x['auths'])==1 and BAD_RE.match(x['auths'][0])), not is_mono_pseudo(x['auths'], acounts), max((acounts[a] for a in x['auths']), default=0), 'KEPUB' in x['fmts'], x['raw_t'] != strip_accents(x['raw_t']), len(x['fmts']), -x['id'])
+            pairs = [tuple(sorted((a, b), key=dup_rank, reverse=True)) for a, b in pairs]
+            manual_keep = set()
+            def pair_cols(a, b):
+                return (f"[{', '.join(a['auths'])}] #{a['id']} <- #{b['id']}", f"[{tr('KEEP', 'GARDER')} #{a['id']}] {snip(a['raw_t'], 36)}", f"[{tr('MERGE', 'FUSIONNER')} #{b['id']}] {snip(b['raw_t'], 34)}")
+            add_cat('pairs', 'Duplicate pairs (2x click = swap)', 'Paires de doublons (2x clic = inverser)', [(idx, *pair_cols(a, b)) for idx, (a, b) in enumerate(pairs)])
+            if 'pairs' in cat_nodes:
+                for _i in range(cat_nodes['pairs'].childCount()):
+                    _ch = cat_nodes['pairs'].child(_i)
+                    for _c in range(3): _ch.setToolTip(_c, tr('Double-click to swap which book is kept', 'Double-cliquez pour inverser le livre conservé'))
+            def on_tree_dblclick(item, _col):
+                ud = item.data(0, Qt.ItemDataRole.UserRole)
+                if not ud or ud[0] != 'pairs': return
+                idx = ud[1]; a, b = pairs[idx]; pairs[idx] = (b, a)
+                manual_keep.discard(a['id']); manual_keep.add(b['id'])
+                c0, c1, c2 = pair_cols(b, a)
+                item.setText(0, c0); item.setText(1, c1); item.setText(2, c2)
+            tree.itemDoubleClicked.connect(on_tree_dblclick)
             add_cat('lang', 'Languages', 'Langues', [(b, b_lbl(b), ', '.join(db.field_for('languages', b) or ()) or '—', ', '.join(v)) for b, v in sorted(lang_fix.items())])
             add_cat('pubdate', 'Publication dates', 'Dates de publication', [(b, b_lbl(b), (str(db.field_for('pubdate', b).year) if getattr(db.field_for('pubdate', b), 'year', 0) >= 1450 else '—'), str(v.year)) for b, v in sorted(pub_fix.items())])
             add_cat('series', 'Series merged', 'Séries fusionnées', [(b, b_lbl(b), db.field_for('series', b) or '—', v) for b, v in sorted(ser_upd.items())])
@@ -348,7 +366,7 @@ class LibraryCleanerAction(InterfaceAction):
                     for _gidx, grp in enumerate(clusters.values()):
                         if _gidx % 25 == 0: QApplication.processEvents()
                         if len(grp) <= 1: continue
-                        grp.sort(key=lambda x: (not (len(x['auths'])==1 and BAD_RE.match(x['auths'][0])), not is_mono_pseudo(x['auths'], acounts), max((acounts[a] for a in x['auths']), default=0), 'KEPUB' in x['fmts'], x['raw_t'] != strip_accents(x['raw_t']), len(x['fmts']), -x['id']), reverse=True)
+                        grp.sort(key=lambda x: (x['id'] in manual_keep,) + dup_rank(x), reverse=True)
                         keep = grp[0]['id']
                         for dup in grp[1:]:
                             did = dup['id']
