@@ -300,6 +300,46 @@ class LibraryCleanerAction(InterfaceAction):
                                 os.rmdir(old_parent)
                             except OSError:
                                 pass
+                ts_bak = os.path.basename(last_bak).split('_')[-1]
+                fmt_bak_json = os.path.join(lib_dir, f'.library_cleaner_fmt_{ts_bak}.json')
+                if os.path.isfile(fmt_bak_json):
+                    try:
+                        _jdata = json.loads(open(fmt_bak_json, encoding='utf-8').read())
+                        _afmts = _jdata if isinstance(_jdata, list) else _jdata.get('added_fmts', [])
+                        _mdirs = [] if isinstance(_jdata, list) else _jdata.get('moved_dirs', [])
+                        for _bid_f, _fmt_f in _afmts:
+                            _rp = con.execute('SELECT path FROM books WHERE id=?', (_bid_f,)).fetchone()
+                            if _rp:
+                                for _fp in glob.glob(os.path.join(lib_dir, _rp[0], f'*.{_fmt_f.lower()}')):
+                                    if os.path.isfile(_fp): os.remove(_fp)
+                        for _mv in _mdirs:
+                            _src_d = os.path.join(lib_dir, _mv['new_path'])
+                            _dst_d = os.path.join(lib_dir, _mv['old_path'])
+                            if not os.path.isdir(_src_d):
+                                _src_d = _dst_d
+                            if not os.path.isdir(_src_d): continue
+                            os.makedirs(_dst_d, exist_ok=True)
+                            _cur_files = [f for f in os.listdir(_src_d) if f != '.DS_Store']
+                            _old_by_ext = {}
+                            for _of in _mv.get('old_files', []):
+                                _ext = os.path.splitext(_of)[1].lower()
+                                _old_by_ext.setdefault(_ext, []).append(_of)
+                            for _cf in _cur_files:
+                                _ext = os.path.splitext(_cf)[1].lower()
+                                _target_name = _old_by_ext[_ext].pop(0) if _old_by_ext.get(_ext) else _cf
+                                _sp = os.path.join(_src_d, _cf)
+                                _dp = os.path.join(_dst_d, _target_name)
+                                if os.path.isfile(_sp) and _sp != _dp:
+                                    shutil.move(_sp, _dp)
+                                    restored += 1
+                            if _src_d != _dst_d:
+                                try:
+                                    _ds = os.path.join(_src_d, '.DS_Store')
+                                    if os.path.exists(_ds): os.remove(_ds)
+                                    os.removedirs(_src_d)
+                                except OSError: pass
+                    except Exception: pass
+                    os.remove(fmt_bak_json)
                 for fid, bid, fmt, fname in con.execute('SELECT d.id, d.book, d.format, d.name FROM data d').fetchall():
                     rel_p = con.execute('SELECT path FROM books WHERE id=?', (bid,)).fetchone()
                     if rel_p:
@@ -312,6 +352,36 @@ class LibraryCleanerAction(InterfaceAction):
                                     os.makedirs(os.path.dirname(dest_file), exist_ok=True)
                                     shutil.move(src_f, dest_file)
                                     restored += 1
+                                    break
+                for _mv in locals().get('_mdirs', []):
+                    _dst_d = os.path.join(lib_dir, _mv['old_path'])
+                    if not os.path.isdir(_dst_d): continue
+                    _cur_files = [f for f in os.listdir(_dst_d) if f != '.DS_Store']
+                    _old_by_ext = {}
+                    for _of in _mv.get('old_files', []):
+                        _ext = os.path.splitext(_of)[1].lower()
+                        _old_by_ext.setdefault(_ext, []).append(_of)
+                    for _cf in _cur_files:
+                        _ext = os.path.splitext(_cf)[1].lower()
+                        _target_name = _old_by_ext[_ext].pop(0) if _old_by_ext.get(_ext) else _cf
+                        _sp = os.path.join(_dst_d, _cf)
+                        _dp = os.path.join(_dst_d, _target_name)
+                        if os.path.isfile(_sp) and _sp != _dp:
+                            _tmp_p = _sp + '.tmp_case'
+                            os.rename(_sp, _tmp_p)
+                            os.rename(_tmp_p, _dp)
+                    for _rel_part in (os.path.dirname(_mv['old_path']), _mv['old_path']):
+                        if not _rel_part: continue
+                        _abs_part = os.path.join(lib_dir, _rel_part)
+                        _par = os.path.dirname(_abs_part)
+                        _want = os.path.basename(_abs_part)
+                        if os.path.isdir(_par):
+                            for _actual in os.listdir(_par):
+                                if _actual != _want and _actual.lower() == _want.lower():
+                                    _a_cur = os.path.join(_par, _actual)
+                                    _a_tmp = _a_cur + '.tmp_case'
+                                    os.rename(_a_cur, _a_tmp)
+                                    os.rename(_a_tmp, os.path.join(_par, _want))
                                     break
                 p_rest.setValue(2); p_rest.setLabelText(tr('3/3 Restoring original covers...', '3/3 Restauration des couvertures...')); QApplication.processEvents()
                 ts_bak = os.path.basename(last_bak).split('_')[-1]
@@ -333,16 +403,22 @@ class LibraryCleanerAction(InterfaceAction):
                                 if rel_c:
                                     dst_c = os.path.join(lib_dir, rel_c[0], 'cover.jpg')
                                     if os.path.exists(dst_c): os.remove(dst_c)
-                fmt_bak_json = os.path.join(lib_dir, f'.library_cleaner_fmt_{ts_bak}.json')
-                if os.path.isfile(fmt_bak_json):
-                    try:
-                        for _bid_f, _fmt_f in json.loads(open(fmt_bak_json, encoding='utf-8').read()):
-                            _rp = con.execute('SELECT path FROM books WHERE id=?', (_bid_f,)).fetchone()
-                            if _rp:
-                                for _fp in glob.glob(os.path.join(lib_dir, _rp[0], f'*.{_fmt_f.lower()}')):
-                                    if os.path.isfile(_fp): os.remove(_fp)
-                    except Exception: pass
-                    os.remove(fmt_bak_json)
+
+                for (_bpath,) in con.execute('SELECT DISTINCT path FROM books').fetchall():
+                    if not _bpath: continue
+                    for _rel_part in (os.path.dirname(_bpath), _bpath):
+                        if not _rel_part: continue
+                        _abs_part = os.path.join(lib_dir, _rel_part)
+                        _par = os.path.dirname(_abs_part)
+                        _want = os.path.basename(_abs_part)
+                        if os.path.isdir(_par):
+                            for _actual in os.listdir(_par):
+                                if _actual != _want and _actual.lower() == _want.lower():
+                                    _a_cur = os.path.join(_par, _actual)
+                                    _a_tmp = _a_cur + '.tmp_case'
+                                    os.rename(_a_cur, _a_tmp)
+                                    os.rename(_a_tmp, _abs_part)
+                                    break
                 con.close(); p_rest.setValue(3); QApplication.processEvents(); p_rest.close()
                 QMessageBox.information(dlg, 'Library Cleaner', tr(f'Backup restored ({restored} items recovered). Calibre will now restart.', f'Backup restauré ({restored} éléments replacés). Calibre va redémarrer.'))
                 dlg.accept()
@@ -367,6 +443,11 @@ class LibraryCleanerAction(InterfaceAction):
                     QApplication.processEvents()
                     _lib = getattr(db, 'library_path', None) or db.backend.library_path; _ts = int(time.time())
                     _added_fmts = []
+                    _init_paths = {}
+                    for _b0 in db.all_book_ids():
+                        _p0 = db.field_for('path', _b0)
+                        if _p0 and os.path.isdir(os.path.join(_lib, _p0)):
+                            _init_paths[_b0] = (_p0, sorted(f for f in os.listdir(os.path.join(_lib, _p0)) if f != '.DS_Store'))
                     _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db')); _bak_dst = sqlite3.connect(os.path.join(_lib, f'metadata.db.bak_{_ts}'))
                     try: _bak_src.backup(_bak_dst)
                     finally: _bak_dst.close(); _bak_src.close()
@@ -442,9 +523,20 @@ class LibraryCleanerAction(InterfaceAction):
                             if any(k not in ki for k in di):
                                 di.update(ki); db.set_field('identifiers', {keep: di})
                             to_del.add(did)
-                    if _added_fmts: open(os.path.join(_lib, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps(_added_fmts))
                     p_apply.setValue(5); p_apply.setLabelText(tr('6/6 Moving merged duplicates to trash...', '6/6 Déplacement des doublons vers la corbeille...')); QApplication.processEvents()
                     if to_del: db.remove_books(to_del)
+                    _moved_dirs = []
+                    for _b1, (_p0, _f0) in _init_paths.items():
+                        if _b1 in to_del:
+                            _moved_dirs.append({'old_path': _p0, 'new_path': _p0, 'old_files': _f0, 'deleted': True})
+                            continue
+                        _p1 = db.field_for('path', _b1)
+                        if _p1 and os.path.isdir(os.path.join(_lib, _p1)):
+                            _f1 = sorted(f for f in os.listdir(os.path.join(_lib, _p1)) if f != '.DS_Store')
+                            if _p1 != _p0 or _f1 != _f0:
+                                _moved_dirs.append({'old_path': _p0, 'new_path': _p1, 'old_files': _f0})
+                    if _added_fmts or _moved_dirs:
+                        open(os.path.join(_lib, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps({'added_fmts': _added_fmts, 'moved_dirs': _moved_dirs}))
                     p_apply.setValue(6); QApplication.processEvents()
                 finally:
                     p_apply.close()
