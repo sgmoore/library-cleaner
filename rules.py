@@ -436,13 +436,14 @@ def clean_publishers_and_isbns(db):
             continue
         for root_p in sorted(known_pubs, key=len, reverse=True):
             if p != root_p and p.lower().startswith(root_p.lower() + ' '):
-                coll = p[len(root_p):].strip(' -–:/')
+                coll = p[len(root_p):].strip(' -–:/()')
                 if len(coll) >= 4:
                     pub_upd[bid] = root_p
-                    cur_t = list(db.field_for('tags', bid) or [])
-                    if coll not in cur_t:
-                        cur_t.append(coll)
-                        subcoll_tags[bid] = cur_t
+                    if not re.fullmatch(r'(?:books?|press|publish(?:ing|ers?|er)?|[ée]ditions?|[ée]diteur|hardcover|paperback|mass\s+market|trade\s+paperback|kindle|e-?books?|digital|audio(?:books?)?|large\s+print|imprint|ltd|inc|llc|co|corp|group|groupe|france|uk|usa?|canada|international|classics?)', coll, re.I):
+                        cur_t = list(db.field_for('tags', bid) or [])
+                        if coll not in cur_t:
+                            cur_t.append(coll)
+                            subcoll_tags[bid] = cur_t
                 break
     return pub_upd, subcoll_tags, id_upd, isbn_fixed, isbn_purged
 

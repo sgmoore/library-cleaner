@@ -41,6 +41,8 @@ class LibraryCleanerAction(InterfaceAction):
             tree.setHeaderLabels([tr('Category / Book', 'Catégorie / Livre'), tr('Current Value', 'Valeur actuelle'), tr('Proposed Value', 'Valeur proposée')])
             tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
             tree.setColumnWidth(1, 230); tree.setColumnWidth(2, 230); l1.addWidget(tree)
+            self.chk_subcoll = QCheckBox(tr('Extract publisher sub-collections as tags', 'Extraire les sous-collections d\'éditeurs en tags'))
+            self.chk_subcoll.setChecked(False); l1.addWidget(self.chk_subcoll)
             self.chk_init = QCheckBox(tr('Space author initials (e.g. H.Y. → H. Y.)', 'Espacer les initiales des auteurs (ex. H.Y. → H. Y.)'))
             self.chk_init.setChecked(True); l1.addWidget(self.chk_init)
             self.chk_cov = QCheckBox(tr('Also replace missing or low-res covers (< 300x450) from EPUB', 'Remplacer aussi les couvertures manquantes ou basse résolution (< 300x450) depuis l\'EPUB'))
@@ -56,12 +58,17 @@ class LibraryCleanerAction(InterfaceAction):
             prog.setValue(3); prog.setLabelText(tr('4/6 Series, publishers & tags...', '4/6 Séries, éditeurs et tags...')); QApplication.processEvents()
             ser_upd, _ = find_series_merges(db); ser_dups = find_duplicate_series_indices(db)
             pub_clean, subcoll_tags, isbn_upd, _, _ = clean_publishers_and_isbns(db)
-            tags_upd, _ = clean_library_tags(db)
-            for b_id, t_list in (subcoll_tags or {}).items():
-                bt = list(tags_upd.get(b_id, db.field_for('tags', b_id) or []))
-                for ti in t_list:
-                    if ti not in bt: bt.append(ti)
-                tags_upd[b_id] = bt
+            base_tags_upd, _ = clean_library_tags(db)
+            def compute_tags_upd():
+                res = {k: list(v) for k, v in base_tags_upd.items()}
+                if self.chk_subcoll.isChecked():
+                    for b_id, t_list in (subcoll_tags or {}).items():
+                        bt = list(res.get(b_id, db.field_for('tags', b_id) or []))
+                        for ti in t_list:
+                            if ti not in bt: bt.append(ti)
+                        res[b_id] = bt
+                return res
+            tags_upd = compute_tags_upd()
             prog.setValue(4); prog.setLabelText(tr('5/6 Comments & identifiers...', '5/6 Résumés et identifiants...')); QApplication.processEvents()
             comm_upd, amz_id_upd, amz_recycled = clean_comments_and_recycle_asins(db)
             id_upd = clean_all_identifiers(db, isbn_upd, amz_id_upd)
@@ -201,7 +208,22 @@ class LibraryCleanerAction(InterfaceAction):
                 for k, was_exp in exp_state.items():
                     if k in cat_nodes: cat_nodes[k].setExpanded(was_exp)
                 QApplication.processEvents(); sb.setValue(scroll_pos)
-            tree.itemChanged.connect(lambda *_: update_summary()); self.chk_init.toggled.connect(rebuild_authors_for_initials); self.chk_cov.toggled.connect(update_summary); self.chk_mobi.toggled.connect(update_summary); update_summary()
+            def rebuild_tags_for_subcoll():
+                sb = tree.verticalScrollBar(); scroll_pos = sb.value()
+                tags_upd.clear(); tags_upd.update(compute_tags_upd())
+                _p = cat_nodes.get('tags')
+                if _p:
+                    was_exp = _p.isExpanded()
+                    _unchecked = {_p.child(i).data(0, Qt.ItemDataRole.UserRole)[1] for i in range(_p.childCount()) if _p.child(i).checkState(0) == Qt.CheckState.Unchecked}
+                    _rows = [(b, b_lbl(b), ', '.join(db.field_for('tags', b) or ()), ', '.join(v)) for b, v in sorted(tags_upd.items())]
+                    tree.blockSignals(True); tree.setUpdatesEnabled(False)
+                    _p.takeChildren(); _p.setText(0, f"{tr('Tags cleaned', 'Tags nettoyés')} ({len(_rows)})"); _p.setHidden(len(_rows) == 0)
+                    for ik, c0, c1, c2 in _rows:
+                        ch = QTreeWidgetItem(_p, [c0, c1, c2]); ch.setFlags(ch.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                        ch.setCheckState(0, Qt.CheckState.Unchecked if ik in _unchecked else Qt.CheckState.Checked); ch.setData(0, Qt.ItemDataRole.UserRole, ('tags', ik))
+                    tree.setUpdatesEnabled(True); tree.blockSignals(False); _p.setExpanded(was_exp)
+                update_summary(); QApplication.processEvents(); sb.setValue(scroll_pos)
+            tree.itemChanged.connect(lambda *_: update_summary()); self.chk_subcoll.toggled.connect(rebuild_tags_for_subcoll); self.chk_init.toggled.connect(rebuild_authors_for_initials); self.chk_cov.toggled.connect(update_summary); self.chk_mobi.toggled.connect(update_summary); update_summary()
             def export_dry_run():
                 fn, _ = QFileDialog.getSaveFileName(dlg, tr('Export Dry-Run Report', 'Exporter le rapport Dry-Run'), os.path.expanduser('~/library_cleaner_dry_run.tsv'), 'TSV / Text (*.tsv *.txt)')
                 if not fn: return
