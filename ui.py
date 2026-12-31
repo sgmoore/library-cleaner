@@ -408,6 +408,14 @@ class LibraryCleanerAction(InterfaceAction):
                                     dst_c = os.path.join(lib_dir, rel_c[0], 'cover.jpg')
                                     if os.path.exists(dst_c): os.remove(dst_c)
 
+                opf_bak_dir = os.path.join(lib_dir, f'.library_cleaner_opf_{ts_bak}')
+                if os.path.isdir(opf_bak_dir):
+                    for fn in os.listdir(opf_bak_dir):
+                        if fn.endswith('.opf') and fn[:-4].isdigit():
+                            rel_o = con.execute('SELECT path FROM books WHERE id=?', (int(fn[:-4]),)).fetchone()
+                            if rel_o and os.path.isdir(os.path.join(lib_dir, rel_o[0])):
+                                shutil.copy2(os.path.join(opf_bak_dir, fn), os.path.join(lib_dir, rel_o[0], 'metadata.opf'))
+
                 for (_bpath,) in con.execute('SELECT DISTINCT path FROM books').fetchall():
                     if not _bpath: continue
                     for _rel_part in (os.path.dirname(_bpath), _bpath):
@@ -431,6 +439,7 @@ class LibraryCleanerAction(InterfaceAction):
             def run1():
                 p_apply = QProgressDialog(tr('1/6 Creating database backup...', '1/6 Sauvegarde de la base de données...'), None, 0, 6, dlg)
                 p_apply.setWindowTitle('Library Cleaner'); p_apply.setWindowModality(Qt.WindowModality.WindowModal); p_apply.setMinimumDuration(0); p_apply.setValue(0); p_apply.show(); QApplication.processEvents()
+                opf_dir = None
                 try:
                     sel_t = {k: v for k, v in t_fix.items() if k in get_checked_keys('title')}
                     sel_a = {k: v for k, v in a_fix.items() if k in get_checked_keys('authors')}
@@ -461,8 +470,13 @@ class LibraryCleanerAction(InterfaceAction):
                         try: os.remove(_ob)
                         except OSError: pass
                         shutil.rmtree(os.path.join(_lib, f'.library_cleaner_cov_{_ots}'), ignore_errors=True)
+                        shutil.rmtree(os.path.join(_lib, f'.library_cleaner_opf_{_ots}'), ignore_errors=True)
                         try: os.remove(os.path.join(_lib, f'.library_cleaner_fmt_{_ots}.json'))
                         except OSError: pass
+                    # Pause calibre's OPF writer so the metadata.opf files stay as they are
+                    # until the ones about to change have been copied
+                    self.gui.library_view.model().stop_metadata_backup()
+                    opf_dir = os.path.join(_lib, f'.library_cleaner_opf_{_ts}')
                     p_apply.setValue(1); p_apply.setLabelText(tr('2/6 Updating metadata fields...', '2/6 Mise à jour des métadonnées...')); QApplication.processEvents()
                     for fld, data in [('title', sel_t), ('languages', sel_lang), ('pubdate', sel_pubd), ('series', sel_ser), ('publisher', sel_pub), ('identifiers', sel_id), ('tags', sel_tags), ('comments', sel_comm)]:
                         if data:
@@ -543,6 +557,14 @@ class LibraryCleanerAction(InterfaceAction):
                         open(os.path.join(_lib, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps({'added_fmts': _added_fmts, 'moved_dirs': _moved_dirs}))
                     p_apply.setValue(6); QApplication.processEvents()
                 finally:
+                    if opf_dir:
+                        try:
+                            os.makedirs(opf_dir, exist_ok=True)
+                            for _bid in list(db.dirtied_cache):
+                                _opf = os.path.join(_lib, db.field_for('path', _bid) or '', 'metadata.opf')
+                                if os.path.isfile(_opf): shutil.copy2(_opf, os.path.join(opf_dir, f'{_bid}.opf'))
+                        finally:
+                            self.gui.library_view.model().start_metadata_backup()
                     p_apply.close()
                 self.gui.library_view.model().refresh()
                 _cov_n = len(cov_state['data']) if self.chk_cov.isChecked() and cov_state['data'] else 0
