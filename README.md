@@ -29,7 +29,7 @@
 
 ### Installation
 
-1. Download the latest `Library_Cleaner.zip` from the [Releases](https://github.com) page.
+1. Download the latest `Library_Cleaner.zip` from the [Releases](https://github.com/xma/library-cleaner/releases) page.
 2. Open **Calibre** -> **Preferences** -> **Plugins** -> **Load plugin from file** and select `Library_Cleaner.zip`.
 3. Restart Calibre (or install via CLI: `calibre-customize -a Library_Cleaner.zip`).
 
@@ -66,7 +66,7 @@ Plugin Calibre rapide et non destructif d'entretien de bibliothèque : normalisa
 
 ### Installation
 
-1. Télécharger la dernière archive `Library_Cleaner.zip` depuis la page [Releases](https://github.com).
+1. Télécharger la dernière archive `Library_Cleaner.zip` depuis la page [Releases](https://github.com/xma/library-cleaner/releases).
 2. Ouvrir **Calibre** > *Préférences > Extensions > Charger une extension à partir d'un fichier*.
 3. Sélectionner `Library_Cleaner.zip` puis redémarrer Calibre.
 
