@@ -333,10 +333,11 @@ def find_series_merges(db):
     def _series_rank(item):
         cnt, s = item
         has_acc = s != unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+        no_curly = "’" not in s and "‘" not in s
         has_dots = bool(re.search(r"\b[A-ZÀ-Ý]\.", s))
         words = [w for w in re.split(r"[\s'’\-]+", s) if w]
         cap_ratio = sum(1 for w in words if w[0].isupper()) / len(words) if words else 0.0
-        return (-int(has_acc), -int(has_dots), -round(cap_ratio, 2), -cnt, -len(s), s)
+        return (-int(has_acc), -int(no_curly), -int(has_dots), -round(cap_ratio, 2), -cnt, -len(s), s)
 
     for items in buckets.values():
         if len(items) > 1:

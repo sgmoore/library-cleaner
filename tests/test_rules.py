@@ -72,11 +72,13 @@ def test_find_series_merges_prefers_accents_dots_and_case():
         1: "Millenium", 2: "Millenium", 3: "Millénium",
         4: "JB Adamsberg", 5: "JB Adamsberg", 6: "J.B. Adamsberg",
         7: "Le roman de la croix", 8: "Le roman de la croix", 9: "Roman de la Croix",
+        10: "Le fleuve de l’éternité", 11: "Le fleuve de l’éternité", 12: "Le fleuve de l'éternité",
     })
     upd, rmap = find_series_merges(db)
     assert rmap["Millenium"] == "Millénium"
     assert rmap["JB Adamsberg"] == "J.B. Adamsberg"
     assert rmap["Le roman de la croix"] == "Roman de la Croix"
+    assert rmap["Le fleuve de l’éternité"] == "Le fleuve de l'éternité"
 
 
 def test_clean_author_case_unpunctuated_double_initials():
