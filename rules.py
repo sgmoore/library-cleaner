@@ -176,7 +176,9 @@ def find_alien_books(db):
     return aliens
 
 
+HEAD_RE = re.compile(r"<head[^>]*>.*?</head>", re.I | re.S)
 STYLE_RE = re.compile(r"<style[^>]*>.*?</style>", re.I | re.S)
+TRUNC_HEAD_STYLE_RE = re.compile(r"<(?:head|style)\b.*$", re.I | re.S)
 TAG_HTML_RE = re.compile(r"<[^>]+>")
 OCR_GLITCH_RE = re.compile(r"\ufffd|[A-Za-zÀ-ÿ][~`¤§¬¦\\|][A-Za-zÀ-ÿ0-9]|[A-Za-zÀ-ÿ]{2,}[@$%+][A-Za-zÀ-ÿ]{2,}|(?<![0-9])[A-Za-zÀ-ÿ]\d[A-Za-zÀ-ÿ]{2,}")
 FR_STOP_RE = re.compile(r"\b(le|la|les|des|une|dans|pour|avec|sur|sans|sous|entre|chez|vers|aux|du|au|est|sont|mais|ou|donc|or|ni|car|que|qui|quoi|dont|où|il|elle|ils|elles|nous|vous|je|tu|pas|plus|comme|tout|tous|cette|ces)\b", re.I)
@@ -197,7 +199,10 @@ def _inspect_single_epub(item):
             htmls = [n for n in names if n.endswith(("html", "htm", "xhtml"))]
             for idx_h, h in enumerate(htmls[:4]):
                 with z.open(h) as fp:
-                    raw = STYLE_RE.sub(" ", fp.read(6000).decode("utf-8", "ignore"))
+                    raw = fp.read(25000).decode("utf-8", "ignore")
+                    raw = HEAD_RE.sub(" ", raw)
+                    raw = STYLE_RE.sub(" ", raw)
+                    raw = TRUNC_HEAD_STYLE_RE.sub(" ", raw)
                     clean_h = html.unescape(TAG_HTML_RE.sub(" ", raw))
                     if idx_h < 3:
                         for m_g in OCR_GLITCH_RE.findall(" ".join(clean_h.split())[:3500]):

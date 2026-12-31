@@ -31,3 +31,28 @@ class TestRules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_scan_epubs_ignores_word_css_font_escapes(tmp_path):
+    import zipfile
+    ep = tmp_path / "word_css.epub"
+    word_css = "font-family: \"\\30D2\\30E9\\30AE\\30CE\\660E\\671D ProN W3\"; " * 250
+    xhtml = f"<html><head><style>{word_css}</style></head><body><p>Un texte français parfaitement propre et lisible sans aucune erreur.</p></body></html>"
+    with zipfile.ZipFile(ep, "w") as z:
+        z.writestr("chap1.xhtml", xhtml)
+    from rules import _inspect_single_epub
+    bid, glitches, sample, yr, opf_lang, bad_kind = _inspect_single_epub((1, str(ep), True, False))
+    assert bad_kind is None
+    assert glitches == []
+
+
+def test_scan_epubs_still_detects_real_ocr_glitches_in_body(tmp_path):
+    import zipfile
+    from rules import _inspect_single_epub
+    ep = tmp_path / "broken_ocr.epub"
+    xhtml = "<html><head><style>body { margin: 0; }</style></head><body><p>" + ("Un m@uvais sc@n OCR av\ufffdc pl|ein d~erreurs t1piques. " * 4) + "</p></body></html>"
+    with zipfile.ZipFile(ep, "w") as z:
+        z.writestr("chap1.xhtml", xhtml)
+    bid, glitches, sample, yr, opf_lang, bad_kind = _inspect_single_epub((2, str(ep), True, False))
+    assert bad_kind is None
+    assert len(glitches) >= 8
