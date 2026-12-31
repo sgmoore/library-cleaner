@@ -251,13 +251,17 @@ class LibraryCleanerAction(InterfaceAction):
                 last_bak = baks[-1]
                 ans = QMessageBox.question(
                     dlg, 'Library Cleaner',
-                    tr(f'Restore {os.path.basename(last_bak)} and recover deleted book folders from .caltrash? Calibre will restart.',
-                       f'Restaurer {os.path.basename(last_bak)} et replacer les dossiers supprimés depuis .caltrash ? Calibre va redémarrer.')
+                    tr(f'Restore {os.path.basename(last_bak)} and recover deleted book folders from .caltrash? The library will be reloaded.',
+                       f'Restaurer {os.path.basename(last_bak)} et replacer les dossiers supprimés depuis .caltrash ? La bibliothèque sera rechargée.')
                 )
                 if ans != QMessageBox.StandardButton.Yes:
                     return
                 p_rest = QProgressDialog(tr('1/3 Restoring metadata.db...', '1/3 Restauration de metadata.db...'), None, 0, 3, dlg)
                 p_rest.setWindowTitle('Library Cleaner'); p_rest.setWindowModality(Qt.WindowModality.WindowModal); p_rest.setMinimumDuration(0); p_rest.setValue(0); p_rest.show(); QApplication.processEvents()
+                # As calibre's own database restore does: stop everything that writes to
+                # the database before closing it, then reload the library afterwards
+                self.gui.library_view.model().stop_metadata_backup()
+                db.backend.prefs.disable_setting = True
                 try:
                     db.close()
                 except Exception:
@@ -420,9 +424,9 @@ class LibraryCleanerAction(InterfaceAction):
                                     os.rename(_a_tmp, _abs_part)
                                     break
                 con.close(); p_rest.setValue(3); QApplication.processEvents(); p_rest.close()
-                QMessageBox.information(dlg, 'Library Cleaner', tr(f'Backup restored ({restored} items recovered). Calibre will now restart.', f'Backup restauré ({restored} éléments replacés). Calibre va redémarrer.'))
                 dlg.accept()
-                self.gui.quit(restart=True)
+                self.gui.library_moved(lib_dir)
+                QMessageBox.information(self.gui, 'Library Cleaner', tr(f'Backup restored ({restored} items recovered).', f'Backup restauré ({restored} éléments replacés).'))
             b_rest.clicked.connect(restore_last_bak)
             def run1():
                 p_apply = QProgressDialog(tr('1/6 Creating database backup...', '1/6 Sauvegarde de la base de données...'), None, 0, 6, dlg)
