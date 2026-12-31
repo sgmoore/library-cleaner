@@ -440,6 +440,7 @@ class LibraryCleanerAction(InterfaceAction):
                 p_apply = QProgressDialog(tr('1/6 Creating database backup...', '1/6 Sauvegarde de la base de données...'), None, 0, 6, dlg)
                 p_apply.setWindowTitle('Library Cleaner'); p_apply.setWindowModality(Qt.WindowModality.WindowModal); p_apply.setMinimumDuration(0); p_apply.setValue(0); p_apply.show(); QApplication.processEvents()
                 opf_dir = None
+                removed_opfs = {}
                 try:
                     sel_t = {k: v for k, v in t_fix.items() if k in get_checked_keys('title')}
                     sel_a = {k: v for k, v in a_fix.items() if k in get_checked_keys('authors')}
@@ -542,6 +543,11 @@ class LibraryCleanerAction(InterfaceAction):
                                 di.update(ki); db.set_field('identifiers', {keep: di})
                             to_del.add(did)
                     p_apply.setValue(5); p_apply.setLabelText(tr('6/6 Moving merged duplicates to trash...', '6/6 Déplacement des doublons vers la corbeille...')); QApplication.processEvents()
+                    # remove_books rewrites each metadata.opf before trashing the folder
+                    for _bid in to_del:
+                        _opf = os.path.join(_lib, db.field_for('path', _bid) or '', 'metadata.opf')
+                        if os.path.isfile(_opf):
+                            with open(_opf, 'rb') as f: removed_opfs[_bid] = f.read()
                     if to_del: db.remove_books(to_del)
                     _moved_dirs = []
                     for _b1, (_p0, _f0) in _init_paths.items():
@@ -563,6 +569,8 @@ class LibraryCleanerAction(InterfaceAction):
                             for _bid in list(db.dirtied_cache):
                                 _opf = os.path.join(_lib, db.field_for('path', _bid) or '', 'metadata.opf')
                                 if os.path.isfile(_opf): shutil.copy2(_opf, os.path.join(opf_dir, f'{_bid}.opf'))
+                            for _bid, _raw in removed_opfs.items():
+                                with open(os.path.join(opf_dir, f'{_bid}.opf'), 'wb') as f: f.write(_raw)
                         finally:
                             self.gui.library_view.model().start_metadata_backup()
                     p_apply.close()
