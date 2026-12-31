@@ -1,5 +1,7 @@
 ![Library Cleaner](assets/logo.svg)
 
+![License: MIT](https://img.shields.io/badge/License-MIT-0277bd) ![Calibre 5.0+](https://img.shields.io/badge/Calibre-5.0%2B-0097a7) ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-10b981)
+
 > [🇬🇧 English](#english) · [🇫🇷 Français](#francais)
 
 <a id="english"></a>
