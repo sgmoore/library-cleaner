@@ -326,9 +326,17 @@ def find_series_merges(db):
         if k:
             buckets[k].append((cnt, s))
     rename_map = {}
+    def _series_rank(item):
+        cnt, s = item
+        has_acc = s != unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+        has_dots = bool(re.search(r"\b[A-ZÀ-Ý]\.", s))
+        words = [w for w in re.split(r"[\s'’\-]+", s) if w]
+        cap_ratio = sum(1 for w in words if w[0].isupper()) / len(words) if words else 0.0
+        return (-int(has_acc), -int(has_dots), -round(cap_ratio, 2), -cnt, -len(s), s)
+
     for items in buckets.values():
         if len(items) > 1:
-            items.sort(key=lambda x: (-x[0], -len(x[1]), x[1]))
+            items.sort(key=_series_rank)
             target = items[0][1]
             for _, src in items[1:]:
                 rename_map[src] = target

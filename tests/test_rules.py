@@ -56,3 +56,24 @@ def test_scan_epubs_still_detects_real_ocr_glitches_in_body(tmp_path):
     bid, glitches, sample, yr, opf_lang, bad_kind = _inspect_single_epub((2, str(ep), True, False))
     assert bad_kind is None
     assert len(glitches) >= 8
+
+
+def test_find_series_merges_prefers_accents_dots_and_case():
+    from rules import find_series_merges
+    class DummyDB:
+        def __init__(self, rows):
+            self.rows = rows
+        def all_book_ids(self):
+            return list(self.rows.keys())
+        def field_for(self, name, bid):
+            return self.rows[bid] if name == "series" else None
+
+    db = DummyDB({
+        1: "Millenium", 2: "Millenium", 3: "Millénium",
+        4: "JB Adamsberg", 5: "JB Adamsberg", 6: "J.B. Adamsberg",
+        7: "Le roman de la croix", 8: "Le roman de la croix", 9: "Roman de la Croix",
+    })
+    upd, rmap = find_series_merges(db)
+    assert rmap["Millenium"] == "Millénium"
+    assert rmap["JB Adamsberg"] == "J.B. Adamsberg"
+    assert rmap["Le roman de la croix"] == "Roman de la Croix"
