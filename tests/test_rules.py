@@ -95,3 +95,18 @@ def test_clean_author_case_keeps_initials_and_aka():
     assert clean_author_case("Alice Kimberly (aka Cleo Coyle)") == "Alice Kimberly (aka Cleo Coyle)"
     assert clean_author_case("Jane LEE") == "Jane Lee"
     assert clean_author_case("JOHN DE DOE") == "John de Doe"
+
+
+def test_publisher_cleaning_needs_only_one_pass():
+    from rules import clean_publishers_and_isbns
+
+    class Library:
+        def __init__(self, publishers): self.publishers = dict(enumerate(publishers))
+        def all_book_ids(self): return set(self.publishers)
+        def field_for(self, field, book_id): return self.publishers[book_id] if field == 'publisher' else None
+
+    # The longest name is shortened to "Acme Paperback", which must then become "Acme"
+    db = Library(["Acme"] * 6 + ["Acme Paperback"] * 6 + ["Acme Paperback Classics"] * 5)
+    updates = clean_publishers_and_isbns(db)[0]
+    db.publishers.update(updates)
+    assert not clean_publishers_and_isbns(db)[0]
