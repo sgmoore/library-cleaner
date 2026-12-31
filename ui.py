@@ -20,14 +20,26 @@ class LibraryCleanerAction(InterfaceAction):
         px.loadFromData(self.load_resources(['images/icon.png'])['images/icon.png'])
         self.qaction.setIcon(QIcon(px))
         self.qaction.triggered.connect(self.show_dialog)
+        self.dlg = None
+
+    def library_changed(self, db):
+        # The scan results belong to the previous library
+        if self.dlg is not None: self.dlg.close()
 
     def show_dialog(self):
+        if self.dlg is not None:
+            self.dlg.showNormal(); self.dlg.raise_(); self.dlg.activateWindow()
+            return
         db = self.gui.current_db.new_api
         prog = QProgressDialog(tr('1/6 Scanning titles and authors...', '1/6 Analyse des titres et auteurs...'), None, 0, 6, self.gui)
         prog.setWindowTitle('Library Cleaner'); prog.setWindowModality(Qt.WindowModality.WindowModal); prog.setMinimumDuration(0); prog.setValue(0); QApplication.processEvents()
         try:
             ver_str = '.'.join(map(str, LibraryCleanerPlugin.version))
             dlg = QDialog(self.gui); dlg.setWindowTitle(f'Library Cleaner v{ver_str}'); dlg.resize(960, 640)
+            dlg.setWindowFlags(dlg.windowFlags() | Qt.WindowType.WindowMinMaxButtonsHint)
+            dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            def lib_state(): return db.all_field_for('last_modified', db.all_book_ids())
+            scanned_state = lib_state()
             lay = QVBoxLayout(dlg); w1 = QWidget(); l1 = QVBoxLayout(w1)
             lbl_hdr = QLabel(); lbl_hdr.setWordWrap(True); l1.addWidget(lbl_hdr)
             hf = QHBoxLayout()
@@ -425,6 +437,15 @@ class LibraryCleanerAction(InterfaceAction):
                 self.gui.quit(restart=True)
             b_rest.clicked.connect(restore_last_bak)
             def run1():
+                if lib_state() != scanned_state:
+                    ans = QMessageBox.question(
+                        dlg, 'Library Cleaner',
+                        tr('The library has changed since it was scanned, so nothing was applied. Scan again now?',
+                           'La bibliothèque a changé depuis l\'analyse, rien n\'a été appliqué. Relancer l\'analyse ?')
+                    )
+                    if ans == QMessageBox.StandardButton.Yes:
+                        dlg.close(); self.show_dialog()
+                    return
                 p_apply = QProgressDialog(tr('1/6 Creating database backup...', '1/6 Sauvegarde de la base de données...'), None, 0, 6, dlg)
                 p_apply.setWindowTitle('Library Cleaner'); p_apply.setWindowModality(Qt.WindowModality.WindowModal); p_apply.setMinimumDuration(0); p_apply.setValue(0); p_apply.show(); QApplication.processEvents()
                 try:
@@ -546,6 +567,9 @@ class LibraryCleanerAction(InterfaceAction):
                 dlg.accept()
             b1.clicked.connect(run1)
             lay.addWidget(w1)
-            dlg.exec()
+            def forget_dialog(*_): self.dlg = None
+            dlg.finished.connect(forget_dialog)
+            self.dlg = dlg
+            dlg.show()
         finally:
             prog.close()
