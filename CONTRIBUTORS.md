@@ -2,6 +2,9 @@
 
 Thank you to everyone in the Calibre community who tested **Library Cleaner**, reported edge cases, and suggested improvements!
 
+## Core Code Contributors
+- **[sgmoore](https://github.com)** — Contributed 6 pull requests ([#3](https://github.com)–[#8](https://github.com)): non-modal dialog workflow with live library-change guard, hot library reload on backup restore, external backup isolation with  snapshot/restore, author uppercase initials & lowercase  preservation, single-pass fixed-point publisher cleanup, and  UI tree ticking & batch-apply performance optimizations.
+
 ## MobileRead (`MobileRead Forums`)
 - **Terisa de morgan / MobileRead** — Suggested the interactive item-by-item before/after preview tree, optional author initial spacing (`H.Y.` vs `H. Y.`), optional publisher sub-collection tag extraction (`Hardcover` / `Books`), and shared feedback on summary `<style>` tags and identifiers.
 - **BetterRed / MobileRead** — Caught the initial toolbar/menu registration issue (`action_type = 'current'`), suggested removing the redundant single-item submenu, prompted keyboard shortcut support (`Preferences -> Shortcuts`), and shared forum guidance.
