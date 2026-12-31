@@ -16,7 +16,7 @@ jobs:
       - name: Build Library_Cleaner.zip
         run: ./build.sh
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: Library_Cleaner.zip
           generate_release_notes: true
