@@ -1,6 +1,7 @@
-import glob, html, json, os, re, shutil, sqlite3, time
+import glob, hashlib, html, json, os, re, shutil, sqlite3, time, zipfile
 from collections import defaultdict
 from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, QBrush, QColor, Qt
+from calibre.constants import config_dir
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
 from calibre_plugins.library_cleaner import LibraryCleanerPlugin
@@ -9,6 +10,17 @@ from calibre_plugins.library_cleaner.dedup import find_duplicates, find_author_m
 
 IS_FR = (get_lang() or '').lower().startswith('fr')
 def tr(en, fr): return fr if IS_FR else en
+
+def backup_dir(db):
+    # Kept in calibre's plugins folder so that the library holds only books. The path
+    # is part of the name because a copy of a library has the same library_id.
+    path = os.path.normcase(os.path.abspath(db.backend.library_path))
+    return os.path.join(config_dir, 'plugins', 'library_cleaner_backups', f'{db.library_id}_{hashlib.sha1(path.encode("utf-8")).hexdigest()[:8]}')
+
+def find_backups(*dirs):
+    # Oldest first. Earlier versions saved backups in the library folder itself
+    baks = [p for d in dirs for p in glob.glob(os.path.join(glob.escape(d), 'metadata.db.bak_*')) if re.search(r'metadata\.db\.bak_\d+$', p)]
+    return sorted(baks, key=lambda p: int(p.rsplit('_', 1)[1]))
 
 class LibraryCleanerAction(InterfaceAction):
     name = 'Library Cleaner'
@@ -241,14 +253,15 @@ class LibraryCleanerAction(InterfaceAction):
             b1 = QPushButton(tr('Back Up and Apply Selected Changes', 'Sauvegarder et Appliquer la Sélection')); hb.addWidget(b1); l1.addLayout(hb)
             _ld0 = getattr(db, 'library_path', None) or db.backend.library_path
             b_rest = QPushButton(tr('Restore Last Backup (DB + Trash + Covers)', 'Restaurer le Dernier Backup (Base + Corbeille + Couvertures)'))
-            b_rest.setEnabled(bool(glob.glob(os.path.join(_ld0, 'metadata.db.bak_[0-9]*')))); l1.addWidget(b_rest)
+            b_rest.setEnabled(bool(find_backups(backup_dir(db), _ld0))); l1.addWidget(b_rest)
             def restore_last_bak():
                 lib_dir = getattr(db, 'library_path', None) or db.backend.library_path
-                baks = sorted(p for p in glob.glob(os.path.join(lib_dir, 'metadata.db.bak_[0-9]*')) if re.search(r'metadata\.db\.bak_\d+$', p))
+                baks = find_backups(backup_dir(db), lib_dir)
                 if not baks:
-                    QMessageBox.information(dlg, 'Library Cleaner', tr('No timestamped backup found in library folder.', 'Aucun backup horodaté trouvé dans le dossier de la bibliothèque.'))
+                    QMessageBox.information(dlg, 'Library Cleaner', tr('No backup found for this library.', 'Aucun backup trouvé pour cette bibliothèque.'))
                     return
                 last_bak = baks[-1]
+                bak_dir = os.path.dirname(last_bak)  # the other backup files sit beside it
                 ans = QMessageBox.question(
                     dlg, 'Library Cleaner',
                     tr(f'Restore {os.path.basename(last_bak)} and recover deleted book folders from .caltrash? The library will be reloaded.',
@@ -305,7 +318,7 @@ class LibraryCleanerAction(InterfaceAction):
                             except OSError:
                                 pass
                 ts_bak = os.path.basename(last_bak).split('_')[-1]
-                fmt_bak_json = os.path.join(lib_dir, f'.library_cleaner_fmt_{ts_bak}.json')
+                fmt_bak_json = os.path.join(bak_dir, f'.library_cleaner_fmt_{ts_bak}.json')
                 if os.path.isfile(fmt_bak_json):
                     try:
                         _jdata = json.loads(open(fmt_bak_json, encoding='utf-8').read())
@@ -389,7 +402,7 @@ class LibraryCleanerAction(InterfaceAction):
                                     break
                 p_rest.setValue(2); p_rest.setLabelText(tr('3/3 Restoring original covers...', '3/3 Restauration des couvertures...')); QApplication.processEvents()
                 ts_bak = os.path.basename(last_bak).split('_')[-1]
-                cov_bak_dir = os.path.join(lib_dir, f'.library_cleaner_cov_{ts_bak}')
+                cov_bak_dir = os.path.join(bak_dir, f'.library_cleaner_cov_{ts_bak}')
                 if os.path.isdir(cov_bak_dir):
                     for fn in os.listdir(cov_bak_dir):
                         if fn.endswith('.jpg') and fn[:-4].isdigit():
@@ -408,13 +421,14 @@ class LibraryCleanerAction(InterfaceAction):
                                     dst_c = os.path.join(lib_dir, rel_c[0], 'cover.jpg')
                                     if os.path.exists(dst_c): os.remove(dst_c)
 
-                opf_bak_dir = os.path.join(lib_dir, f'.library_cleaner_opf_{ts_bak}')
-                if os.path.isdir(opf_bak_dir):
-                    for fn in os.listdir(opf_bak_dir):
-                        if fn.endswith('.opf') and fn[:-4].isdigit():
-                            rel_o = con.execute('SELECT path FROM books WHERE id=?', (int(fn[:-4]),)).fetchone()
-                            if rel_o and os.path.isdir(os.path.join(lib_dir, rel_o[0])):
-                                shutil.copy2(os.path.join(opf_bak_dir, fn), os.path.join(lib_dir, rel_o[0], 'metadata.opf'))
+                opf_bak_zip = os.path.join(bak_dir, f'.library_cleaner_opf_{ts_bak}.zip')
+                if os.path.isfile(opf_bak_zip):
+                    with zipfile.ZipFile(opf_bak_zip) as zf:
+                        for fn in zf.namelist():
+                            if fn.endswith('.opf') and fn[:-4].isdigit():
+                                rel_o = con.execute('SELECT path FROM books WHERE id=?', (int(fn[:-4]),)).fetchone()
+                                if rel_o and os.path.isdir(os.path.join(lib_dir, rel_o[0])):
+                                    with open(os.path.join(lib_dir, rel_o[0], 'metadata.opf'), 'wb') as f: f.write(zf.read(fn))
 
                 for (_bpath,) in con.execute('SELECT DISTINCT path FROM books').fetchall():
                     if not _bpath: continue
@@ -439,7 +453,7 @@ class LibraryCleanerAction(InterfaceAction):
             def run1():
                 p_apply = QProgressDialog(tr('1/6 Creating database backup...', '1/6 Sauvegarde de la base de données...'), None, 0, 6, dlg)
                 p_apply.setWindowTitle('Library Cleaner'); p_apply.setWindowModality(Qt.WindowModality.WindowModal); p_apply.setMinimumDuration(0); p_apply.setValue(0); p_apply.show(); QApplication.processEvents()
-                opf_dir = None
+                opf_zip = None
                 try:
                     sel_t = {k: v for k, v in t_fix.items() if k in get_checked_keys('title')}
                     sel_a = {k: v for k, v in a_fix.items() if k in get_checked_keys('authors')}
@@ -461,22 +475,25 @@ class LibraryCleanerAction(InterfaceAction):
                         _p0 = db.field_for('path', _b0)
                         if _p0 and os.path.isdir(os.path.join(_lib, _p0)):
                             _init_paths[_b0] = (_p0, sorted(f for f in os.listdir(os.path.join(_lib, _p0)) if f != '.DS_Store'))
-                    _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db')); _bak_dst = sqlite3.connect(os.path.join(_lib, f'metadata.db.bak_{_ts}'))
+                    _bdir = backup_dir(db); os.makedirs(_bdir, exist_ok=True)
+                    with open(os.path.join(_bdir, 'library.txt'), 'w', encoding='utf-8') as f: f.write(_lib + '\n')
+                    _bak_src = sqlite3.connect(os.path.join(_lib, 'metadata.db')); _bak_dst = sqlite3.connect(os.path.join(_bdir, f'metadata.db.bak_{_ts}'))
                     try: _bak_src.backup(_bak_dst)
                     finally: _bak_dst.close(); _bak_src.close()
-                    _old_baks = sorted(p for p in glob.glob(os.path.join(_lib, 'metadata.db.bak_[0-9]*')) if re.search(r'metadata\.db\.bak_\d+$', p))
+                    _old_baks = find_backups(_bdir, _lib)
                     for _ob in _old_baks[:-5]:
-                        _ots = _ob.rsplit('_', 1)[-1]
+                        _ots = _ob.rsplit('_', 1)[-1]; _odir = os.path.dirname(_ob)
                         try: os.remove(_ob)
                         except OSError: pass
-                        shutil.rmtree(os.path.join(_lib, f'.library_cleaner_cov_{_ots}'), ignore_errors=True)
-                        shutil.rmtree(os.path.join(_lib, f'.library_cleaner_opf_{_ots}'), ignore_errors=True)
-                        try: os.remove(os.path.join(_lib, f'.library_cleaner_fmt_{_ots}.json'))
+                        shutil.rmtree(os.path.join(_odir, f'.library_cleaner_cov_{_ots}'), ignore_errors=True)
+                        try: os.remove(os.path.join(_odir, f'.library_cleaner_opf_{_ots}.zip'))
+                        except OSError: pass
+                        try: os.remove(os.path.join(_odir, f'.library_cleaner_fmt_{_ots}.json'))
                         except OSError: pass
                     # Pause calibre's OPF writer so the metadata.opf files stay as they are
                     # until the ones about to change have been copied
                     self.gui.library_view.model().stop_metadata_backup()
-                    opf_dir = os.path.join(_lib, f'.library_cleaner_opf_{_ts}')
+                    opf_zip = os.path.join(_bdir, f'.library_cleaner_opf_{_ts}.zip')
                     p_apply.setValue(1); p_apply.setLabelText(tr('2/6 Updating metadata fields...', '2/6 Mise à jour des métadonnées...')); QApplication.processEvents()
                     for fld, data in [('title', sel_t), ('languages', sel_lang), ('pubdate', sel_pubd), ('series', sel_ser), ('publisher', sel_pub), ('identifiers', sel_id), ('tags', sel_tags), ('comments', sel_comm)]:
                         if data:
@@ -486,7 +503,7 @@ class LibraryCleanerAction(InterfaceAction):
                     if self.chk_cov.isChecked():
                         c_map = get_cov_upd()
                         if c_map:
-                            _cov_dir = os.path.join(_lib, f'.library_cleaner_cov_{_ts}')
+                            _cov_dir = os.path.join(_bdir, f'.library_cleaner_cov_{_ts}')
                             os.makedirs(_cov_dir, exist_ok=True)
                             _created = []
                             for _idx, _bid in enumerate(c_map):
@@ -554,15 +571,15 @@ class LibraryCleanerAction(InterfaceAction):
                             if _p1 != _p0 or _f1 != _f0:
                                 _moved_dirs.append({'old_path': _p0, 'new_path': _p1, 'old_files': _f0})
                     if _added_fmts or _moved_dirs:
-                        open(os.path.join(_lib, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps({'added_fmts': _added_fmts, 'moved_dirs': _moved_dirs}))
+                        open(os.path.join(_bdir, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps({'added_fmts': _added_fmts, 'moved_dirs': _moved_dirs}))
                     p_apply.setValue(6); QApplication.processEvents()
                 finally:
-                    if opf_dir:
+                    if opf_zip:
                         try:
-                            os.makedirs(opf_dir, exist_ok=True)
-                            for _bid in list(db.dirtied_cache):
-                                _opf = os.path.join(_lib, db.field_for('path', _bid) or '', 'metadata.opf')
-                                if os.path.isfile(_opf): shutil.copy2(_opf, os.path.join(opf_dir, f'{_bid}.opf'))
+                            with zipfile.ZipFile(opf_zip, 'w', zipfile.ZIP_DEFLATED, strict_timestamps=False) as zf:
+                                for _bid in list(db.dirtied_cache):
+                                    _opf = os.path.join(_lib, db.field_for('path', _bid) or '', 'metadata.opf')
+                                    if os.path.isfile(_opf): zf.write(_opf, f'{_bid}.opf')
                         finally:
                             self.gui.library_view.model().start_metadata_backup()
                     p_apply.close()
