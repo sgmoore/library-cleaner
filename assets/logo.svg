@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 72" width="430" height="72">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0277bd"/>
+      <stop offset="100%" stop-color="#0097a7"/>
+    </linearGradient>
+    <style>
+      .title { fill: #0f172a; }
+      .sub { fill: #475569; }
+      @media (prefers-color-scheme: dark) {
+        .title { fill: #f8fafc; }
+        .sub { fill: #94a3b8; }
+      }
+    </style>
+  </defs>
+  <rect x="4" y="8" width="56" height="56" rx="14" fill="url(#bg)"/>
+  <path d="M 19 37 L 28 46 L 45 29" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 45 16 V 26 M 40 21 H 50" fill="none" stroke="#ffee58" stroke-width="3.2" stroke-linecap="round"/>
+  <text x="74" y="38" class="title" font-family="system-ui,-apple-system,sans-serif" font-size="24" font-weight="800">Library Cleaner</text>
+  <text x="75" y="57" class="sub" font-family="system-ui,-apple-system,sans-serif" font-size="12" font-weight="500">Fast, Non-Destructive O(N) Calibre Plugin</text>
+</svg>

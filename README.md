@@ -1,4 +1,4 @@
-# Library Cleaner
+![Library Cleaner](assets/logo.svg)
 
 > [🇬🇧 English](#english) · [🇫🇷 Français](#francais)
 
@@ -6,6 +6,8 @@
 ## 🇬🇧 English
 
 **Library Cleaner** is a fast, non-destructive Calibre plugin designed to clean up large ebook libraries, detect duplicates in linear time, and fix metadata issues.
+
+![Library Cleaner Workflow](assets/workflow.svg)
 
 ### Key Features
 
