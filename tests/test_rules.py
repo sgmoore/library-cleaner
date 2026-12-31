@@ -97,8 +97,8 @@ def test_publisher_cleaning_needs_only_one_pass():
         def all_book_ids(self): return set(self.publishers)
         def field_for(self, field, book_id): return self.publishers[book_id] if field == 'publisher' else None
 
-    # "Acme" only has enough books to absorb "Acme Books Ltd" after the first round
-    db = Library(["Acme"] * 3 + ["Acme Paperback"] * 6 + ["Acme Paperback Classics"] * 5)
+    # The longest name is shortened to "Acme Paperback", which must then become "Acme"
+    db = Library(["Acme"] * 6 + ["Acme Paperback"] * 6 + ["Acme Paperback Classics"] * 5)
     updates = clean_publishers_and_isbns(db)[0]
     db.publishers.update(updates)
     assert not clean_publishers_and_isbns(db)[0]
