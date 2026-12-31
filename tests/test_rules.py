@@ -77,3 +77,11 @@ def test_find_series_merges_prefers_accents_dots_and_case():
     assert rmap["Millenium"] == "Millénium"
     assert rmap["JB Adamsberg"] == "J.B. Adamsberg"
     assert rmap["Le roman de la croix"] == "Roman de la Croix"
+
+
+def test_clean_author_case_unpunctuated_double_initials():
+    assert clean_author_case("George RR Martin", space_initials=True) == "George R. R. Martin"
+    assert clean_author_case("George RR Martin", space_initials=False) == "George R.R. Martin"
+    assert clean_author_case("JK Rowling", space_initials=True) == "J. K. Rowling"
+    assert clean_author_case("Martin, George RR", space_initials=False) == "Martin, George R.R."
+    assert clean_author_case("Andrew Ng", space_initials=True) == "Andrew Ng"
