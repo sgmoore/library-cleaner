@@ -35,7 +35,7 @@
 
 ### Safety First
 
-Every destructive action in Calibre automatically creates a timestamped backup (`metadata.db.bak_*`) and snapshots modified covers before writing any changes. Automatic rotation keeps the 5 most recent backups. The built-in **Restore Last Backup** button restores `metadata.db`, recovers deleted books from `.caltrash`, removes formats added during duplicate merges, and reverts replaced `cover.jpg` files.
+Every destructive action in Calibre automatically creates a timestamped backup (`metadata.db.bak_*`) and snapshots modified covers and OPF files before writing any changes. Backups are kept outside the library, in the `plugins/library_cleaner_backups` folder of Calibre's configuration directory. Automatic rotation keeps the 5 most recent backups. The built-in **Restore Last Backup** button restores `metadata.db`, recovers deleted books from `.caltrash`, removes formats added during duplicate merges, and reverts replaced `cover.jpg` files.
 
 ### Community & Contributors
 
@@ -72,7 +72,7 @@ Plugin Calibre rapide et non destructif d'entretien de bibliothèque : normalisa
 
 ### Sécurité & Restauration
 
-Chaque nettoyage crée automatiquement une sauvegarde horodatée (`metadata.db.bak_*`) ainsi qu'un instantané des couvertures remplacées. Une rotation automatique conserve les 5 sauvegardes les plus récentes. Le bouton **Restaurer le Dernier Backup** rétablit `metadata.db`, replace les livres supprimés depuis `.caltrash`, retire les formats ajoutés lors des fusions de doublons et restaure les fichiers `cover.jpg` d'origine.
+Chaque nettoyage crée automatiquement une sauvegarde horodatée (`metadata.db.bak_*`) ainsi qu'un instantané des couvertures remplacées et des fichiers OPF. Les sauvegardes sont conservées hors de la bibliothèque, dans le dossier `plugins/library_cleaner_backups` du répertoire de configuration de Calibre. Une rotation automatique conserve les 5 sauvegardes les plus récentes. Le bouton **Restaurer le Dernier Backup** rétablit `metadata.db`, replace les livres supprimés depuis `.caltrash`, retire les formats ajoutés lors des fusions de doublons et restaure les fichiers `cover.jpg` d'origine.
 
 ### Communauté & Contributeurs
 

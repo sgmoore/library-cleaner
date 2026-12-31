@@ -145,6 +145,11 @@ def clean_author_case(name, space_initials=True):
                 sep_i = ". " if space_initials else "."
                 fsub.append(pre_p + core[0] + sep_i + core[1] + "." + post_p)
                 continue
+            elif core.lower() == 'aka':
+                fsub.append(pre_p + 'aka' + post_p)
+            elif core.isupper() and 2 <= len(core) <= 3 and i < len(parts) - 1 and core.lower() not in AUTHOR_PARTICLES and any(c.islower() for c in name):
+                # Short capitals before the surname in a mixed-case name are initials ("AG Barnett")
+                fsub.append(tok)
             elif (core.isupper() or core.islower()) and len(core) >= 2 and any(c.isalpha() for c in core) and not any(c.isdigit() for c in core):
                 c2 = core.lower() if (((i > 0 or ',' in name) and core.lower() in AUTHOR_PARTICLES) or (len(parts) >= 4 and core.lower() in {'nos','vos','ses','le','la','les','un','une','et','ou'})) else core.capitalize()
                 fsub.append(pre_p + c2 + post_p)

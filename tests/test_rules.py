@@ -87,3 +87,11 @@ def test_clean_author_case_unpunctuated_double_initials():
     assert clean_author_case("JK Rowling", space_initials=True) == "J. K. Rowling"
     assert clean_author_case("Martin, George RR", space_initials=False) == "Martin, George R.R."
     assert clean_author_case("Andrew Ng", space_initials=True) == "Andrew Ng"
+
+
+def test_clean_author_case_keeps_initials_and_aka():
+    assert clean_author_case("ACF Bookens") == "ACF Bookens"
+    assert clean_author_case("AG Barnett") == "AG Barnett"
+    assert clean_author_case("Alice Kimberly (aka Cleo Coyle)") == "Alice Kimberly (aka Cleo Coyle)"
+    assert clean_author_case("Jane LEE") == "Jane Lee"
+    assert clean_author_case("JOHN DE DOE") == "John de Doe"
