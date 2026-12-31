@@ -87,3 +87,18 @@ def test_clean_author_case_unpunctuated_double_initials():
     assert clean_author_case("JK Rowling", space_initials=True) == "J. K. Rowling"
     assert clean_author_case("Martin, George RR", space_initials=False) == "Martin, George R.R."
     assert clean_author_case("Andrew Ng", space_initials=True) == "Andrew Ng"
+
+
+def test_publisher_cleaning_needs_only_one_pass():
+    from rules import clean_publishers_and_isbns
+
+    class Library:
+        def __init__(self, publishers): self.publishers = dict(enumerate(publishers))
+        def all_book_ids(self): return set(self.publishers)
+        def field_for(self, field, book_id): return self.publishers[book_id] if field == 'publisher' else None
+
+    # "Acme" only has enough books to absorb "Acme Books Ltd" after the first round
+    db = Library(["Acme"] * 3 + ["Acme Paperback"] * 6 + ["Acme Paperback Classics"] * 5)
+    updates = clean_publishers_and_isbns(db)[0]
+    db.publishers.update(updates)
+    assert not clean_publishers_and_isbns(db)[0]

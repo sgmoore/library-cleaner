@@ -395,12 +395,9 @@ def _is_valid_isbn(raw):
         return tot % 10 == 0
     return False
 
-def clean_publishers_and_isbns(db):
-    counts = Counter()
-    for bid in db.all_book_ids():
-        p = db.field_for('publisher', bid)
-        if p:
-            counts[p] += 1
+def _publisher_pass(db, current, subcoll_tags):
+    """One round of publisher cleaning over {book_id: publisher}. Returns only what changes."""
+    counts = Counter(p for p in current.values() if p)
     buckets = defaultdict(list)
     for p, cnt in counts.items():
         k = _canon_pub_key(p)
@@ -415,11 +412,7 @@ def clean_publishers_and_isbns(db):
                 if src != target:
                     rename_pub[src] = target
     pub_upd = {}
-    id_upd = {}
-    isbn_fixed = 0
-    isbn_purged = 0
-    for bid in db.all_book_ids():
-        p = db.field_for('publisher', bid)
+    for bid, p in current.items():
         if not p:
             continue
         ps = p.strip()
@@ -427,6 +420,43 @@ def clean_publishers_and_isbns(db):
             pub_upd[bid] = None
         elif p in rename_pub:
             pub_upd[bid] = rename_pub[p]
+    # Rattacher les variantes '<Editeur connu> <Sous-collection>' a l'editeur racine et sauver la sous-collection en tag
+    known_pubs = {rename_pub.get(p, p): cnt for p, cnt in counts.items() if cnt >= 5 and len(p.strip()) >= 4}
+    for bid, old in current.items():
+        p = pub_upd.get(bid, old)
+        if not p:
+            continue
+        for root_p in sorted(known_pubs, key=len, reverse=True):
+            if p != root_p and p.lower().startswith(root_p.lower() + ' '):
+                coll = p[len(root_p):].strip(' -–:/()')
+                if len(coll) >= 4:
+                    pub_upd[bid] = root_p
+                    if not re.fullmatch(r'(?:books?|press|publish(?:ing|ers?|er)?|[ée]ditions?|[ée]diteur|hardcover|paperback|mass\s+market|trade\s+paperback|kindle|e-?books?|digital|audio(?:books?)?|large\s+print|imprint|ltd|inc|llc|co|corp|group|groupe|france|uk|usa?|canada|international|classics?)', coll, re.I):
+                        cur_t = list(subcoll_tags.get(bid) or db.field_for('tags', bid) or [])
+                        if coll not in cur_t:
+                            cur_t.append(coll)
+                            subcoll_tags[bid] = cur_t
+                break
+    return {bid: v for bid, v in pub_upd.items() if v != current[bid]}
+
+def clean_publishers_and_isbns(db):
+    original = {bid: db.field_for('publisher', bid) for bid in db.all_book_ids()}
+    current = dict(original)
+    subcoll_tags = {}
+    # A round can create the conditions for another (a shortened name joins a
+    # publisher that then has enough books), so repeat until nothing changes
+    for _ in range(5):
+        changed = _publisher_pass(db, current, subcoll_tags)
+        if not changed:
+            break
+        current.update(changed)
+    pub_upd = {bid: v for bid, v in current.items() if v != original[bid]}
+    id_upd = {}
+    isbn_fixed = 0
+    isbn_purged = 0
+    for bid in db.all_book_ids():
+        if not original[bid]:
+            continue
         ids = dict(db.field_for('identifiers', bid) or {})
         if 'isbn' in ids:
             raw = ids['isbn']
@@ -445,24 +475,6 @@ def clean_publishers_and_isbns(db):
                 del ids['isbn']
                 id_upd[bid] = ids
                 isbn_purged += 1
-    # Rattacher les variantes '<Editeur connu> <Sous-collection>' a l'editeur racine et sauver la sous-collection en tag
-    known_pubs = {rename_pub.get(p, p): cnt for p, cnt in counts.items() if cnt >= 5 and len(p.strip()) >= 4}
-    subcoll_tags = {}
-    for bid in db.all_book_ids():
-        p = pub_upd.get(bid, db.field_for('publisher', bid))
-        if not p:
-            continue
-        for root_p in sorted(known_pubs, key=len, reverse=True):
-            if p != root_p and p.lower().startswith(root_p.lower() + ' '):
-                coll = p[len(root_p):].strip(' -–:/()')
-                if len(coll) >= 4:
-                    pub_upd[bid] = root_p
-                    if not re.fullmatch(r'(?:books?|press|publish(?:ing|ers?|er)?|[ée]ditions?|[ée]diteur|hardcover|paperback|mass\s+market|trade\s+paperback|kindle|e-?books?|digital|audio(?:books?)?|large\s+print|imprint|ltd|inc|llc|co|corp|group|groupe|france|uk|usa?|canada|international|classics?)', coll, re.I):
-                        cur_t = list(db.field_for('tags', bid) or [])
-                        if coll not in cur_t:
-                            cur_t.append(coll)
-                            subcoll_tags[bid] = cur_t
-                break
     return pub_upd, subcoll_tags, id_upd, isbn_fixed, isbn_purged
 
 
