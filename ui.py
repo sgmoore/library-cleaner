@@ -1,6 +1,6 @@
 import glob, hashlib, html, json, os, re, shutil, sqlite3, time, zipfile
 from collections import defaultdict
-from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, QBrush, QColor, Qt
+from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, QBrush, QColor, QTimer, Qt
 from calibre.constants import config_dir
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
@@ -247,7 +247,9 @@ class LibraryCleanerAction(InterfaceAction):
                         ch.setCheckState(0, Qt.CheckState.Unchecked if ik in _unchecked else Qt.CheckState.Checked); ch.setData(0, Qt.ItemDataRole.UserRole, ('tags', ik))
                     tree.setUpdatesEnabled(True); tree.blockSignals(False); _p.setExpanded(was_exp)
                 update_summary(); QApplication.processEvents(); sb.setValue(scroll_pos)
-            tree.itemChanged.connect(lambda *_: update_summary()); self.chk_subcoll.toggled.connect(rebuild_tags_for_subcoll); self.chk_init.toggled.connect(rebuild_authors_for_initials); self.chk_cov.toggled.connect(update_summary); self.chk_mobi.toggled.connect(update_summary); update_summary()
+            # Ticking a section emits itemChanged once per row, so refresh once after the last one
+            summary_timer = QTimer(dlg); summary_timer.setSingleShot(True); summary_timer.timeout.connect(update_summary)
+            tree.itemChanged.connect(lambda *_: summary_timer.start(0)); self.chk_subcoll.toggled.connect(rebuild_tags_for_subcoll); self.chk_init.toggled.connect(rebuild_authors_for_initials); self.chk_cov.toggled.connect(update_summary); self.chk_mobi.toggled.connect(update_summary); update_summary()
             def export_dry_run():
                 fn, _ = QFileDialog.getSaveFileName(dlg, tr('Export Dry-Run Report', 'Exporter le rapport Dry-Run'), os.path.expanduser('~/library_cleaner_dry_run.tsv'), 'TSV / Text (*.tsv *.txt)')
                 if not fn: return
@@ -477,18 +479,20 @@ class LibraryCleanerAction(InterfaceAction):
                 opf_zip = None
                 removed_opfs = {}
                 try:
-                    sel_t = {k: v for k, v in t_fix.items() if k in get_checked_keys('title')}
-                    sel_a = {k: v for k, v in a_fix.items() if k in get_checked_keys('authors')}
-                    sel_am = {k: v for k, v in a_merges.items() if k in get_checked_keys('a_merges')}
+                    # Read the tree once per category, not once per proposed change
+                    checked = {c: get_checked_keys(c) for c in ('title', 'authors', 'a_merges', 'lang', 'pubdate', 'series', 'publisher', 'identifiers', 'tags', 'comments', 'mobi')}
+                    sel_t = {k: v for k, v in t_fix.items() if k in checked['title']}
+                    sel_a = {k: v for k, v in a_fix.items() if k in checked['authors']}
+                    sel_am = {k: v for k, v in a_merges.items() if k in checked['a_merges']}
                     sel_pairs = [pairs[i] for i in sorted(get_checked_keys('pairs'))]
-                    sel_lang = {k: v for k, v in lang_fix.items() if k in get_checked_keys('lang')}
-                    sel_pubd = {k: v for k, v in pub_fix.items() if k in get_checked_keys('pubdate')}
-                    sel_ser = {k: v for k, v in ser_upd.items() if k in get_checked_keys('series')}
-                    sel_pub = {k: v for k, v in pub_clean.items() if k in get_checked_keys('publisher')}
-                    sel_id = {k: v for k, v in id_upd.items() if k in get_checked_keys('identifiers')}
-                    sel_tags = {k: v for k, v in tags_upd.items() if k in get_checked_keys('tags')}
-                    sel_comm = {k: v for k, v in comm_upd.items() if k in get_checked_keys('comments')}
-                    sel_mobi = {k: v for k, v in mobi_candidates.items() if k in get_checked_keys('mobi')} if self.chk_mobi.isChecked() else {}
+                    sel_lang = {k: v for k, v in lang_fix.items() if k in checked['lang']}
+                    sel_pubd = {k: v for k, v in pub_fix.items() if k in checked['pubdate']}
+                    sel_ser = {k: v for k, v in ser_upd.items() if k in checked['series']}
+                    sel_pub = {k: v for k, v in pub_clean.items() if k in checked['publisher']}
+                    sel_id = {k: v for k, v in id_upd.items() if k in checked['identifiers']}
+                    sel_tags = {k: v for k, v in tags_upd.items() if k in checked['tags']}
+                    sel_comm = {k: v for k, v in comm_upd.items() if k in checked['comments']}
+                    sel_mobi = {k: v for k, v in mobi_candidates.items() if k in checked['mobi']} if self.chk_mobi.isChecked() else {}
                     QApplication.processEvents()
                     _lib = getattr(db, 'library_path', None) or db.backend.library_path; _ts = int(time.time())
                     _added_fmts = []
