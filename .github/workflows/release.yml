@@ -13,10 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Build Library_Cleaner.zip
-        run: ./build.sh
+      - name: Build plugin archive
+        run: |
+          if [[ "${{ github.ref_name }}" == *-* ]]; then
+            ./build.sh "${{ github.ref_name }}"
+            echo "ASSET=Library_Cleaner-${{ github.ref_name }}.zip" >> "$GITHUB_ENV"
+          else
+            ./build.sh
+            echo "ASSET=Library_Cleaner.zip" >> "$GITHUB_ENV"
+          fi
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: Library_Cleaner.zip
+          files: ${{ env.ASSET }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true

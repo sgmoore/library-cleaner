@@ -46,7 +46,7 @@ class LibraryCleanerAction(InterfaceAction):
         prog = QProgressDialog(tr('1/6 Scanning titles and authors...', '1/6 Analyse des titres et auteurs...'), None, 0, 6, self.gui)
         prog.setWindowTitle('Library Cleaner'); prog.setWindowModality(Qt.WindowModality.WindowModal); prog.setMinimumDuration(0); prog.setValue(0); QApplication.processEvents()
         try:
-            ver_str = '.'.join(map(str, LibraryCleanerPlugin.version))
+            ver_str = '.'.join(map(str, LibraryCleanerPlugin.version)) + getattr(LibraryCleanerPlugin, 'version_suffix', '')
             dlg = QDialog(self.gui); dlg.setWindowTitle(f'Library Cleaner v{ver_str}'); dlg.resize(960, 640)
             dlg.setWindowFlags(dlg.windowFlags() | Qt.WindowType.WindowMinMaxButtonsHint)
             dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
