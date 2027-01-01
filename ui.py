@@ -1,6 +1,6 @@
 import glob, hashlib, html, json, os, re, shutil, sqlite3, time, zipfile
 from collections import defaultdict
-from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QIcon, QPixmap, QBrush, QColor, QTimer, Qt
+from qt.core import QApplication, QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QHeaderView, QFileDialog, QPushButton, QMessageBox, QProgressDialog, QMenu, QIcon, QPixmap, QBrush, QColor, QTimer, Qt
 from calibre.constants import config_dir
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
@@ -148,47 +148,134 @@ class LibraryCleanerAction(InterfaceAction):
             b_warn, b_info = QBrush(QColor('#e06d06')), QBrush(QColor('#2b7de9'))
             bad_lbl = {'no_fmt': tr('NO FORMAT', 'SANS FORMAT'), 'fake_mobi': tr('FAKE EPUB: MOBI', 'FAUX EPUB : MOBI'), 'fake_pdf': tr('FAKE EPUB: PDF', 'FAUX EPUB : PDF'), 'bad_zip': tr('CORRUPT EPUB', 'EPUB CORROMPU')}
             disk_lbl = {'missing_file': tr('MISSING FILE', 'FICHIER MANQUANT'), 'orphan_book': tr('ORPHAN FOLDER', 'DOSSIER ORPHELIN'), 'orphan_author': tr('EMPTY AUTHOR DIR', 'DOSSIER AUTEUR VIDE'), 'untracked_file': tr('UNTRACKED FILE', 'FICHIER NON RÉFÉRENCÉ')}
+            alien_lbl = {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}
             info_groups = [
-                ('Disk / SQLite integrity', 'Intégrité Disque / SQLite', b_warn, [(f"[{disk_lbl.get(k, k)}] {b_lbl(bid) if bid else path_str}", path_str, info_str, b_warn, f"[{disk_lbl.get(k, k)}]\n{path_str}\n{info_str}") for k, bid, path_str, info_str in disk_issues]),
-                ('Empty books & invalid EPUBs', 'Fiches sans format & faux EPUB', b_warn, [(f"[{bad_lbl.get(k, k)}] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}") for k, bid, astr, t in bad_books]),
-                ('Text / OCR glitches', 'Anomalies Texte / OCR', b_warn, [(b_lbl(bid), f"{cnt} glitches", ', '.join(ex), b_warn, f"{b_lbl(bid)} ({cnt} glitches)\n" + "\n".join(ex)) for cnt, bid, astr, t, ex in broken_ocr]),
-                ('Non-books & T/A swaps', 'Intrus & Inversions T/A', b_warn if any(k == 'alien' for k, *_ in aliens) else b_info, [(f"[{ {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}.get(k, k) }] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn if k == 'alien' else b_info, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}") for k, bid, astr, t in aliens]),
-                ('Series volume conflicts', 'Conflits de tomes', b_info, [(f"{sn} #{si}", f"IDs: {', '.join(map(str, bs))}", tr('Manual review', 'Vérification manuelle'), b_info, "") for sn, si, bs in ser_dups]),
+                ('Disk / SQLite integrity', 'Intégrité Disque / SQLite', b_warn, [(f"[{disk_lbl.get(k, k)}] {b_lbl(bid) if bid else path_str}", path_str, info_str, b_warn, f"[{disk_lbl.get(k, k)}]\n{path_str}\n{info_str}", [bid] if bid else [], disk_lbl.get(k, k)) for k, bid, path_str, info_str in disk_issues]),
+                ('Empty books & invalid EPUBs', 'Fiches sans format & faux EPUB', b_warn, [(f"[{bad_lbl.get(k, k)}] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}", [bid], bad_lbl.get(k, k)) for k, bid, astr, t in bad_books]),
+                ('Text / OCR glitches', 'Anomalies Texte / OCR', b_warn, [(b_lbl(bid), f"{cnt} glitches", ', '.join(ex), b_warn, f"{b_lbl(bid)} ({cnt} glitches)\n" + "\n".join(ex), [bid], None) for cnt, bid, astr, t, ex in broken_ocr]),
+                ('Non-books & T/A swaps', 'Intrus & Inversions T/A', b_warn if any(k == 'alien' for k, *_ in aliens) else b_info, [(f"[{alien_lbl.get(k, k)}] {b_lbl(bid)}", astr, f"[{tr('Title', 'Titre')}] {t}", b_warn if k == 'alien' else b_info, f"{b_lbl(bid)}\n{tr('Author', 'Auteur')}: {astr}  |  {tr('Title', 'Titre')}: {t}", [bid], alien_lbl.get(k, k)) for k, bid, astr, t in aliens]),
+                ('Series volume conflicts', 'Conflits de tomes', b_info, [(f"{sn} #{', '.join(f'{n:g}' for n in nums)}", f"IDs: {', '.join(map(str, ids))}", tr('Manual review', 'Vérification manuelle'), b_info, "", [[bid for n, bid, _ in items if n == num] for num in nums], None) for sn, nums, items in ser_dups for ids in [sorted(bid for n, bid, _ in items if n in nums)]]),
             ]
             info_rows = sum(len(g[3]) for g in info_groups)
             for le, lf, pbr, grows in info_groups:
                 if not grows: continue
                 pi = QTreeWidgetItem(tree, [f"{tr(le, lf)} ({len(grows)})", "", ""])
                 fi = pi.font(0); fi.setBold(True); pi.setFont(0, fi); pi.setForeground(0, pbr)
-                for c0, c1, c2, cbr, tip in grows:
-                    ci = QTreeWidgetItem(pi, [c0, c1, c2])
+                pi.setFlags(pi.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate); pi.setCheckState(0, Qt.CheckState.Unchecked)
+                kinds = {}  # a sub-heading per type, with its own tick box
+                for c0, c1, c2, cbr, tip, ids, kind in grows:
+                    parent = pi
+                    if kind:
+                        if kind not in kinds:
+                            sub = kinds[kind] = QTreeWidgetItem(pi, [kind, "", ""]); sub.setForeground(0, cbr)
+                            sub.setFlags(sub.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate); sub.setCheckState(0, Qt.CheckState.Unchecked)
+                        parent = kinds[kind]
+                    ci = QTreeWidgetItem(parent, [c0, c1, c2])
+                    ci.setData(0, Qt.ItemDataRole.UserRole + 1, ids)
+                    ci.setFlags(ci.flags() | Qt.ItemFlag.ItemIsUserCheckable); ci.setCheckState(0, Qt.CheckState.Unchecked)
                     for col in range(3):
                         ci.setForeground(col, cbr)
                         if tip: ci.setToolTip(col, tip)
+                for kind, sub in kinds.items(): sub.setText(0, f"{kind} ({sub.childCount()})")
             def get_checked_keys(cat):
                 p = cat_nodes.get(cat)
                 return {p.child(i).data(0, Qt.ItemDataRole.UserRole)[1] for i in range(p.childCount()) if p.child(i).checkState(0) == Qt.CheckState.Checked} if p else set()
+            def books_named(field, names):
+                found = set()
+                for name in names:
+                    item_id = db.get_item_id(field, name)
+                    if item_id is not None: found |= set(db.books_for_field(field, item_id))
+                return found
+            def related_books(item):
+                # The sets of books that belong together, and whether they are worth showing as groups
+                ud = item.data(0, Qt.ItemDataRole.UserRole)
+                if not ud:
+                    ids = item.data(0, Qt.ItemDataRole.UserRole + 1) or []
+                    if ids and isinstance(ids[0], list): return [set(g) for g in ids], True  # volume conflicts
+                    return [set(ids)], False
+                key, ik = ud
+                if key == 'pairs': return [{b['id'] for b in pairs[ik]}], True
+                if key == 'a_merges':
+                    # Both spellings, plus any other spelling being merged into the same one
+                    targets = {a_merges[ik], base_a_merges.get(ik, a_merges[ik])}
+                    return [books_named('authors', targets | {src for src, dst in a_merges.items() if dst == a_merges[ik]})], True
+                if key == 'series':
+                    target = ser_upd[ik]
+                    return [{ik} | books_named('series', {target} | {db.field_for('series', b) for b, v in ser_upd.items() if v == target and db.field_for('series', b)})], True
+                return [{ik}], False
+            def leaves(node):
+                # The rows under a heading, however deeply they are nested
+                return [row for i in range(node.childCount()) for row in (leaves(node.child(i)) or [node.child(i)])]
+            def ticked(section):
+                return [row for row in leaves(section) if row.checkState(0) == Qt.CheckState.Checked]
+            def mark_books(items):
+                existing = set(db.all_book_ids())
+                found = [related_books(item) for item in items]
+                groups = []  # groups that share a book become one
+                for sets, _ in found:
+                    for g in sets:
+                        g = g & existing
+                        if not g: continue
+                        for other in [o for o in groups if o & g]:
+                            g |= other; groups.remove(other)
+                        groups.append(g)
+                if not groups:
+                    QMessageBox.information(dlg, 'Library Cleaner', tr('There are no books to mark.', 'Aucun livre à marquer.'))
+                    return
+                # As Find Duplicates does: one label per group gives each its own coloured mark, and
+                # sorting by mark puts it together. Only within a single section that has groups
+                grouped = all(g for _, g in found) and len({item.parent().text(0) for item in items}) == 1
+                if grouped:
+                    marks = {b: f'library_cleaner_{n:04d}' for n, g in enumerate(groups, 1) for b in g}
+                else:
+                    marks = {b: 'true' for g in groups for b in g}
+                self.gui.current_db.set_marked_ids(marks)
+                if grouped: self.gui.library_view.multisort((('marked', True), ('authors', True), ('title', True)))
+                self.gui.search.set_search_string('marked:true')
+            def show_mark_menu(pos):
+                item = tree.itemAt(pos)
+                if item is None: return
+                heading = item.childCount() > 0 or item.parent() is None
+                section = item if heading else item.parent()
+                if not heading: this = (tr('Mark books for this entry', 'Marquer les livres de cette ligne'), [item])
+                else: this = (tr('Mark books under this heading', 'Marquer les livres sous ce titre'), leaves(item) if item.parent() else [])
+                every = [ch for i in range(tree.topLevelItemCount()) if not tree.topLevelItem(i).isHidden() for ch in ticked(tree.topLevelItem(i))]
+                menu = QMenu(tree)
+                for label, items in [
+                        this,
+                        (tr('Mark books for ticked entries in this section', 'Marquer les livres des lignes cochées de cette section'), ticked(section)),
+                        (tr('Mark books for all ticked entries', 'Marquer les livres de toutes les lignes cochées'), every)]:
+                    act = menu.addAction(label); act.setEnabled(bool(items))
+                    act.triggered.connect(lambda _=False, items=items: mark_books(items))
+                menu.exec(tree.viewport().mapToGlobal(pos))
+            tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            tree.customContextMenuRequested.connect(show_mark_menu)
+            def filter_rows(node, q):
+                vis = 0
+                for j in range(node.childCount()):
+                    ch = node.child(j)
+                    if ch.childCount():
+                        vis += filter_rows(ch, q)
+                        continue
+                    hay = strip_accents(f"{ch.text(0)} {ch.text(1)} {ch.text(2)}".lower())
+                    hide = bool(q) and (q not in hay)
+                    ch.setHidden(hide)
+                    if not hide: vis += 1
+                node.setHidden(vis == 0)
+                if q and vis > 0: node.setExpanded(True)
+                return vis
             def apply_filter():
                 q = strip_accents(txt_filter.text().strip().lower())
                 for i in range(tree.topLevelItemCount()):
                     top = tree.topLevelItem(i)
                     if top is cat_nodes.get('mobi') and not self.chk_mobi.isChecked():
                         top.setHidden(True); continue
-                    vis = 0
-                    for j in range(top.childCount()):
-                        ch = top.child(j)
-                        hay = strip_accents(f"{ch.text(0)} {ch.text(1)} {ch.text(2)}".lower())
-                        hide = bool(q) and (q not in hay)
-                        ch.setHidden(hide)
-                        if not hide: vis += 1
-                    top.setHidden(vis == 0)
-                    if q and vis > 0: top.setExpanded(True)
+                    filter_rows(top, q)
             def set_visible_checks(state):
                 tree.blockSignals(True)
-                for p in cat_nodes.values():
+                for p in (tree.topLevelItem(i) for i in range(tree.topLevelItemCount())):
                     if p.isHidden(): continue
-                    for j in range(p.childCount()):
-                        ch = p.child(j)
+                    for ch in leaves(p):
                         if not ch.isHidden(): ch.setCheckState(0, state)
                 tree.blockSignals(False); update_summary()
             b_all.clicked.connect(lambda: set_visible_checks(Qt.CheckState.Checked))
@@ -257,8 +344,9 @@ class LibraryCleanerAction(InterfaceAction):
                 for i in range(tree.topLevelItemCount()):
                     top = tree.topLevelItem(i); cn = top.text(0)
                     is_off_mobi = (top is cat_nodes.get('mobi') and not self.chk_mobi.isChecked())
-                    for j in range(top.childCount()):
-                        ch = top.child(j); ck = 'NO' if is_off_mobi else ('YES' if ch.checkState(0) == Qt.CheckState.Checked else ('NO' if ch.flags() & Qt.ItemFlag.ItemIsUserCheckable else 'INFO'))
+                    for ch in leaves(top):
+                        cn = f"{top.text(0)} / {ch.parent().text(0)}" if ch.parent().parent() else top.text(0)
+                        ck = 'NO' if is_off_mobi else (('YES' if ch.checkState(0) == Qt.CheckState.Checked else 'NO') if ch.data(0, Qt.ItemDataRole.UserRole) else 'INFO')
                         lines.append(f"{cn}\t{ck}\t{ch.text(0)}\t{ch.text(1)}\t{ch.text(2)}")
                 open(fn, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
                 QMessageBox.information(dlg, 'Library Cleaner', tr(f'Dry-run report exported to:\n{fn}', f'Rapport dry-run exporté vers :\n{fn}'))
