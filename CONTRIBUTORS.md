@@ -3,7 +3,7 @@
 Thank you to everyone in the Calibre community who tested **Library Cleaner**, reported edge cases, and suggested improvements!
 
 ## Golden Code Contributors (GitHub)
-- **[@sgmoore](https://github.comsgmoore) / GitHub** — Contributed 6 pull requests (#3–#8): non-modal dialog workflow with live library-change guard, hot library reload on backup restore, external backup isolation with `metadata.opf` snapshot/restore, author uppercase initials & lowercase `aka` preservation, single-pass fixed-point publisher cleanup, and `O(N)` UI tree ticking & batch-apply performance optimizations.
+- **[@sgmoore](https://github.com/sgmoore) / GitHub** — Contributed 7 pull requests (#3–#9): non-modal dialog workflow with live library-change guard, hot library reload on backup restore, external backup isolation with `metadata.opf` snapshot/restore, author uppercase initials & lowercase `aka` preservation, single-pass fixed-point publisher cleanup, `O(N)` UI tree ticking & batch-apply optimizations, and right-click context menu to mark related books in Calibre.
 
 ## MobileRead (`MobileRead Forums`)
 - **Terisa de morgan / MobileRead** — Suggested the interactive item-by-item before/after preview tree, optional author initial spacing (`H.Y.` vs `H. Y.`), optional publisher sub-collection tag extraction (`Hardcover` / `Books`), and shared feedback on summary `<style>` tags and identifiers.
