@@ -110,3 +110,35 @@ def test_publisher_cleaning_needs_only_one_pass():
     updates = clean_publishers_and_isbns(db)[0]
     db.publishers.update(updates)
     assert not clean_publishers_and_isbns(db)[0]
+
+
+def test_scan_epubs_detects_shifted_glyphs_and_ocr_case(tmp_path):
+    import zipfile
+    from rules import scan_epubs_parallel
+
+    def make_epub(name, body_text):
+        ep = tmp_path / name
+        with zipfile.ZipFile(ep, "w") as z:
+            z.writestr("content.opf", "<package><metadata><dc:language>fra</dc:language></metadata></package>")
+            z.writestr("ch1.xhtml", f"<html><body><p>{body_text}</p></body></html>")
+        return str(ep)
+
+    ep_shifted = make_epub("shifted.epub", "Q·H[LVWH Q·LPSRUWH M·DYDQoDLV Q·H[LVWH Q·LPSRUWH M·DYDQoDLV")
+    ep_case = make_epub("ocr_case.epub", "LES CHRONIqUES DE LA STaTION DES DRaGONS ET DU VISaGE DE GAReIN GAReIN")
+    ep_css = make_epub("css_clean.epub", "Texte normal avec style absolute;left:0;margin:0;pt;height:10px;pt;z-index:1;left;margin:2px;top;width:5px;")
+
+    class MiniDB:
+        library_path = str(tmp_path)
+        def __init__(self, paths): self.paths = paths
+        def all_book_ids(self): return list(self.paths)
+        def formats(self, bid): return ["EPUB"]
+        def format_abspath(self, bid, fmt): return self.paths[bid]
+        def field_for(self, f, bid):
+            if f == "languages": return ("fra",)
+            if f == "authors": return ("Auteur Test",)
+            if f == "title": return f"Livre {bid}"
+            return None
+
+    broken, _, _, _ = scan_epubs_parallel(MiniDB({1: ep_shifted, 2: ep_case, 3: ep_css}))
+    flagged = {bid for _, bid, _, _, _ in broken}
+    assert flagged == {1, 2}

@@ -190,6 +190,7 @@ STYLE_RE = re.compile(r"<style[^>]*>.*?</style>", re.I | re.S)
 TRUNC_HEAD_STYLE_RE = re.compile(r"<(?:head|style)\b.*$", re.I | re.S)
 TAG_HTML_RE = re.compile(r"<[^>]+>")
 OCR_GLITCH_RE = re.compile(r"\ufffd|[A-Za-zÀ-ÿ][~`¤§¬¦\\|][A-Za-zÀ-ÿ0-9]|[A-Za-zÀ-ÿ]{2,}[@$%+][A-Za-zÀ-ÿ]{2,}|(?<![0-9])[A-Za-zÀ-ÿ]\d[A-Za-zÀ-ÿ]{2,}")
+SHIFTED_GLYPH_RE = re.compile(r"\b[A-Z]{2,}[a-zà-ÿ][A-Z]{2,}\b|[A-Za-zÀ-ÿ]+[\[\]\\·][A-Za-zÀ-ÿ]+")
 FR_STOP_RE = re.compile(r"\b(le|la|les|des|une|dans|pour|avec|sur|sans|sous|entre|chez|vers|aux|du|au|est|sont|mais|ou|donc|or|ni|car|que|qui|quoi|dont|où|il|elle|ils|elles|nous|vous|je|tu|pas|plus|comme|tout|tous|cette|ces)\b", re.I)
 EN_STOP_RE = re.compile(r"\b(the|of|and|with|from|into|for|about|that|this|have|had|was|were|are|his|her|their|they|she|he|you|not|but|what|which|when|where|who)\b", re.I)
 OPF_DATE_RE = re.compile(r"<dc:date[^>]*>\s*(\d{4})", re.I)
@@ -267,7 +268,11 @@ def scan_epubs_parallel(db):
         if not db.formats(bid): bad_books.append(('no_fmt', bid, auths, title))
         glitches, sample, yr, opf_lang, bad_kind = epub_res.get(bid, ([], "", None, None, None))
         if bad_kind: bad_books.append((bad_kind, bid, auths, title))
-        if len(glitches) >= 8: broken.append((len(glitches), bid, auths, title, glitches[:4]))
+        sh = SHIFTED_GLYPH_RE.findall(sample)
+        if len(glitches) >= 8 or len(sh) >= 6:
+            tot_g = max(len(glitches), len(sh))
+            ex_g = glitches[:4] if len(glitches) >= 8 else [f"shifted-glyph: {w}" for w in sh[:4]]
+            broken.append((tot_g, bid, auths, title, ex_g))
         if need_lang:
             txt = (title + " " + sample).strip()
             f, e = len(FR_STOP_RE.findall(txt)), len(EN_STOP_RE.findall(txt))
