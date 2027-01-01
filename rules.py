@@ -3,7 +3,7 @@ from difflib import SequenceMatcher
 import struct
 from datetime import datetime, timezone
 import html, os, zipfile
-import re, unicodedata, html
+import re, unicodedata
 from collections import Counter, defaultdict
 
 BAD_RE = re.compile(r'^(?:team\s*alexandriz|alexandriz|dcp|b00k|v4v|gooner|d3ad|nogrp|sanet|mobilism|myanonamouse|mam|avaxhome|libgen|z-?library|anna\'?s\s*archive|inconnu(?:\(e\))?|unknown|anonymous|administrateur|admin|usager|user|owner|moi|winxp|pc|salutation|andro|fl|utilisateur|ta|jehan|737956)$', re.I)
@@ -297,11 +297,13 @@ def scan_epubs_parallel(db):
 def _has_palmdoc_drm(path):
     try:
         with open(path, 'rb') as f:
-            head = f.read(512)
-        if len(head) >= 0x52:
-            rec0 = int.from_bytes(head[0x4E:0x52], 'big')
-            if len(head) >= rec0 + 0x0E:
-                return int.from_bytes(head[rec0 + 0x0C : rec0 + 0x0E], 'big') != 0
+            head = f.read(0x52)
+            if len(head) >= 0x52:
+                rec0 = int.from_bytes(head[0x4E:0x52], 'big')
+                f.seek(rec0)
+                rec = f.read(0x0E)
+                if len(rec) >= 0x0E:
+                    return int.from_bytes(rec[0x0C:0x0E], 'big') != 0
     except Exception:
         return True
     return False

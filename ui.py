@@ -256,8 +256,9 @@ class LibraryCleanerAction(InterfaceAction):
                 lines = [f"# Library Cleaner v{ver_str}", "Category\tChecked\tItem\tCurrent\tProposed"]
                 for i in range(tree.topLevelItemCount()):
                     top = tree.topLevelItem(i); cn = top.text(0)
+                    is_off_mobi = (top is cat_nodes.get('mobi') and not self.chk_mobi.isChecked())
                     for j in range(top.childCount()):
-                        ch = top.child(j); ck = 'YES' if ch.checkState(0) == Qt.CheckState.Checked else ('NO' if ch.flags() & Qt.ItemFlag.ItemIsUserCheckable else 'INFO')
+                        ch = top.child(j); ck = 'NO' if is_off_mobi else ('YES' if ch.checkState(0) == Qt.CheckState.Checked else ('NO' if ch.flags() & Qt.ItemFlag.ItemIsUserCheckable else 'INFO'))
                         lines.append(f"{cn}\t{ck}\t{ch.text(0)}\t{ch.text(1)}\t{ch.text(2)}")
                 open(fn, 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
                 QMessageBox.information(dlg, 'Library Cleaner', tr(f'Dry-run report exported to:\n{fn}', f'Rapport dry-run exporté vers :\n{fn}'))
@@ -283,6 +284,8 @@ class LibraryCleanerAction(InterfaceAction):
                 )
                 if ans != QMessageBox.StandardButton.Yes:
                     return
+                try: db.stop_metadata_backup()
+                except Exception: pass
                 p_rest = QProgressDialog(tr('1/3 Restoring metadata.db...', '1/3 Restauration de metadata.db...'), None, 0, 3, dlg)
                 p_rest.setWindowTitle('Library Cleaner'); p_rest.setWindowModality(Qt.WindowModality.WindowModal); p_rest.setMinimumDuration(0); p_rest.setValue(0); p_rest.show(); QApplication.processEvents()
                 # As calibre's own database restore does: stop everything that writes to
@@ -338,6 +341,7 @@ class LibraryCleanerAction(InterfaceAction):
                         _jdata = json.loads(open(fmt_bak_json, encoding='utf-8').read())
                         _afmts = _jdata if isinstance(_jdata, list) else _jdata.get('added_fmts', [])
                         _mdirs = [] if isinstance(_jdata, list) else _jdata.get('moved_dirs', [])
+                        _keep_tf = None if isinstance(_jdata, list) else set(_jdata.get('pre_trash_f', []))
                         for _bid_f, _fmt_f in _afmts:
                             _rp = con.execute('SELECT path FROM books WHERE id=?', (_bid_f,)).fetchone()
                             if _rp:
@@ -382,6 +386,8 @@ class LibraryCleanerAction(InterfaceAction):
                                 if os.path.isfile(src_f):
                                     os.makedirs(os.path.dirname(dest_file), exist_ok=True)
                                     shutil.move(src_f, dest_file)
+                                    try: os.rmdir(src_dir)
+                                    except OSError: pass
                                     restored += 1
                                     break
                 for _mv in locals().get('_mdirs', []):
@@ -414,6 +420,27 @@ class LibraryCleanerAction(InterfaceAction):
                                     os.rename(_a_cur, _a_tmp)
                                     os.rename(_a_tmp, os.path.join(_par, _want))
                                     break
+                if locals().get('_keep_tf') is not None and os.path.isdir(trash_f):
+                    for _tf_id in os.listdir(trash_f):
+                        if _tf_id not in _keep_tf:
+                            shutil.rmtree(os.path.join(trash_f, _tf_id), ignore_errors=True)
+                _purged_dir = os.path.join(bak_dir, f'.library_cleaner_purged_{ts_bak}')
+                _purged_man = os.path.join(_purged_dir, 'manifest.json')
+                if os.path.isfile(_purged_man):
+                    for _item in json.loads(open(_purged_man, encoding='utf-8').read()):
+                        _bn, _rel_f = _item[0], _item[1]
+                        _sp = os.path.join(_purged_dir, _bn)
+                        _dp = os.path.join(lib_dir, _rel_f)
+                        if len(_item) >= 4:
+                            _row_f = con.execute('SELECT b.path, d.name, d.format FROM books b JOIN data d ON b.id = d.book WHERE b.id = ? AND d.format = ?', (_item[2], _item[3])).fetchone()
+                            if not _row_f:
+                                continue
+                            _dp = os.path.join(lib_dir, _row_f[0], f'{_row_f[1]}.{_row_f[2].lower()}')
+                        if os.path.isfile(_sp):
+                            os.makedirs(os.path.dirname(_dp), exist_ok=True)
+                            if not os.path.exists(_dp) or os.path.getsize(_sp) != os.path.getsize(_dp):
+                                shutil.copy2(_sp, _dp)
+                                restored += 1
                 p_rest.setValue(2); p_rest.setLabelText(tr('3/3 Restoring original covers...', '3/3 Restauration des couvertures...')); QApplication.processEvents()
                 ts_bak = os.path.basename(last_bak).split('_')[-1]
                 cov_bak_dir = os.path.join(bak_dir, f'.library_cleaner_cov_{ts_bak}')
@@ -459,9 +486,37 @@ class LibraryCleanerAction(InterfaceAction):
                                     os.rename(_a_cur, _a_tmp)
                                     os.rename(_a_tmp, _abs_part)
                                     break
+                _acounts = {}
+                for (r,) in con.execute('SELECT path FROM books').fetchall():
+                    _ad = os.path.dirname(r) if r else ''
+                    if _ad:
+                        _acounts[_ad] = _acounts.get(_ad, 0) + 1
+                _by_low = {}
+                for _ad, _cnt in _acounts.items():
+                    _by_low.setdefault(_ad.lower(), []).append((-_cnt, _ad == _ad.lower(), _ad))
+                _want_authors = []
+                for _v in _by_low.values():
+                    _, _, _best = min(_v)
+                    _want_authors.append(_best)
                 con.close(); p_rest.setValue(3); QApplication.processEvents(); p_rest.close()
+                for _wa in _want_authors:
+                    for _actual in os.listdir(lib_dir):
+                        if _actual != _wa and _actual.lower() == _wa.lower():
+                            _ac = os.path.join(lib_dir, _actual)
+                            _at = _ac + '.tmp_case'
+                            os.rename(_ac, _at)
+                            os.rename(_at, os.path.join(lib_dir, _wa))
+                            break
                 dlg.accept()
                 self.gui.library_moved(lib_dir)
+                for _wa in _want_authors:
+                    for _actual in os.listdir(lib_dir):
+                        if _actual != _wa and _actual.lower() == _wa.lower():
+                            _ac = os.path.join(lib_dir, _actual)
+                            _at = _ac + '.tmp_case'
+                            os.rename(_ac, _at)
+                            os.rename(_at, os.path.join(lib_dir, _wa))
+                            break
                 QMessageBox.information(self.gui, 'Library Cleaner', tr(f'Backup restored ({restored} items recovered).', f'Backup restauré ({restored} éléments replacés).'))
             b_rest.clicked.connect(restore_last_bak)
             def run1():
@@ -496,6 +551,7 @@ class LibraryCleanerAction(InterfaceAction):
                     QApplication.processEvents()
                     _lib = getattr(db, 'library_path', None) or db.backend.library_path; _ts = int(time.time())
                     _added_fmts = []
+                    _pre_trash_f = sorted(os.listdir(os.path.join(_lib, '.caltrash', 'f'))) if os.path.isdir(os.path.join(_lib, '.caltrash', 'f')) else []
                     _init_paths = {}
                     for _b0 in db.all_book_ids():
                         _p0 = db.field_for('path', _b0)
@@ -516,6 +572,7 @@ class LibraryCleanerAction(InterfaceAction):
                         except OSError: pass
                         try: os.remove(os.path.join(_odir, f'.library_cleaner_fmt_{_ots}.json'))
                         except OSError: pass
+                        shutil.rmtree(os.path.join(_odir, f'.library_cleaner_purged_{_ots}'), ignore_errors=True)
                     # Pause calibre's OPF writer so the metadata.opf files stay as they are
                     # until the ones about to change have been copied
                     self.gui.library_view.model().stop_metadata_backup()
@@ -541,7 +598,7 @@ class LibraryCleanerAction(InterfaceAction):
                                     else: _created.append(str(_bid))
                             if _created: open(os.path.join(_cov_dir, 'created.txt'), 'w', encoding='utf-8').write('\n'.join(_created))
                             db.set_cover(c_map)
-                    if sel_mobi: db.remove_formats(sel_mobi)
+                    post_mobi = {k: list(v) for k, v in sel_mobi.items()}
                     p_apply.setValue(3); p_apply.setLabelText(tr('4/6 Merging authors...', '4/6 Fusion des auteurs...')); QApplication.processEvents()
                     if sel_am:
                         for bid in db.all_book_ids():
@@ -591,6 +648,28 @@ class LibraryCleanerAction(InterfaceAction):
                         if os.path.isfile(_opf):
                             with open(_opf, 'rb') as f: removed_opfs[_bid] = f.read()
                     if to_del: db.remove_books(to_del)
+                    if self.chk_mobi.isChecked():
+                        for _bid_m, _fmts_m in find_redundant_mobi(db).items():
+                            if _bid_m in post_mobi or any(_bid_m == _kb for _kb, _ in _added_fmts):
+                                _cur_m = post_mobi.setdefault(_bid_m, [])
+                                for _f in _fmts_m:
+                                    if _f not in _cur_m: _cur_m.append(_f)
+                        if post_mobi:
+                            _purged_dir = os.path.join(_bdir, f'.library_cleaner_purged_{_ts}')
+                            os.makedirs(_purged_dir, exist_ok=True)
+                            _purged_manifest = []
+                            for _bid_m, _fmts_m in post_mobi.items():
+                                _orig_dir = _init_paths.get(_bid_m)
+                                for _f in _fmts_m:
+                                    _ap = db.format_abspath(_bid_m, _f)
+                                    if _ap and os.path.isfile(_ap):
+                                        _rel_f = os.path.join(_orig_dir[0], os.path.basename(_ap)) if _orig_dir else os.path.relpath(_ap, _lib)
+                                        _dst_p = os.path.join(_purged_dir, f'{len(_purged_manifest)}_{os.path.basename(_ap)}')
+                                        shutil.copy2(_ap, _dst_p)
+                                        _purged_manifest.append((os.path.basename(_dst_p), _rel_f, _bid_m, _f))
+                            if _purged_manifest:
+                                open(os.path.join(_purged_dir, 'manifest.json'), 'w', encoding='utf-8').write(json.dumps(_purged_manifest))
+                            db.remove_formats(post_mobi)
                     _moved_dirs = []
                     for _b1, (_p0, _f0) in _init_paths.items():
                         if _b1 in to_del:
@@ -601,14 +680,14 @@ class LibraryCleanerAction(InterfaceAction):
                             _f1 = sorted(f for f in os.listdir(os.path.join(_lib, _p1)) if f != '.DS_Store')
                             if _p1 != _p0 or _f1 != _f0:
                                 _moved_dirs.append({'old_path': _p0, 'new_path': _p1, 'old_files': _f0})
-                    if _added_fmts or _moved_dirs:
-                        open(os.path.join(_bdir, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps({'added_fmts': _added_fmts, 'moved_dirs': _moved_dirs}))
+                    if _added_fmts or _moved_dirs or _pre_trash_f:
+                        open(os.path.join(_bdir, f'.library_cleaner_fmt_{_ts}.json'), 'w', encoding='utf-8').write(json.dumps({'added_fmts': _added_fmts, 'moved_dirs': _moved_dirs, 'pre_trash_f': _pre_trash_f}))
                     p_apply.setValue(6); QApplication.processEvents()
                 finally:
                     if opf_zip:
                         try:
                             with zipfile.ZipFile(opf_zip, 'w', zipfile.ZIP_DEFLATED, strict_timestamps=False) as zf:
-                                for _bid in list(db.dirtied_cache):
+                                for _bid in (set(db.dirtied_cache) | set(sel_t) | set(sel_a) | set(sel_lang) | set(sel_pubd) | set(sel_ser) | set(sel_pub) | set(sel_id) | set(sel_tags) | set(sel_comm) | set(post_mobi) | {b for b, _ in _added_fmts}):
                                     _opf = os.path.join(_lib, db.field_for('path', _bid) or '', 'metadata.opf')
                                     if os.path.isfile(_opf): zf.write(_opf, f'{_bid}.opf')
                                 for _bid, _raw in removed_opfs.items(): zf.writestr(f'{_bid}.opf', _raw)
@@ -624,6 +703,6 @@ class LibraryCleanerAction(InterfaceAction):
             def forget_dialog(*_): self.dlg = None
             dlg.finished.connect(forget_dialog)
             self.dlg = dlg
-            dlg.show()
+            dlg.show(); QTimer.singleShot(50, lambda: (dlg.raise_(), dlg.activateWindow()))
         finally:
             prog.close()
