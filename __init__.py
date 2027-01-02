@@ -7,7 +7,7 @@ class LibraryCleanerPlugin(InterfaceActionBase):
     supported_platforms     = ['windows', 'osx', 'linux']
     author                  = 'xma & AI'
     version                 = (3, 14, 159265)
-    version_suffix          = '-beta1'
+    version_suffix          = '-beta2'
     minimum_calibre_version = (5, 0, 0)
     actual_plugin           = 'calibre_plugins.library_cleaner.ui:LibraryCleanerAction'
 
