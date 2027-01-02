@@ -187,3 +187,17 @@ def test_check_epub_xml_deep_cancel(tmp_path):
         def field_for(self, f, bid): return ("Auteur",) if f == "authors" else f"Livre {bid}"
 
     assert check_epub_xml_deep(MiniDB(), progress_cb=lambda cur, tot: False) is None
+
+
+def test_scan_epubs_ignores_email_and_web_addresses(tmp_path):
+    import zipfile
+    from rules import _inspect_single_epub
+    ep = tmp_path / "addresses.epub"
+    addresses = " ".join([
+        "overload@accu.org", "matthew.dodkins@gmail.com", "pjfloyd@wanadoo.fr", "coder@hussar.me.uk",
+        "http://example.org/~jsmith/page", "https://example.com/a?id=x1yz", "www.site.net/~a|b", "example.com/~editor",
+        "first.last+news@sub.domain.co.uk", "<steve@arventech.com>".replace("<", "&lt;").replace(">", "&gt;"),
+    ])
+    with zipfile.ZipFile(ep, "w") as z:
+        z.writestr("colophon.xhtml", f"<html><body><p>Contact: {addresses}</p></body></html>")
+    assert _inspect_single_epub((1, str(ep), True, False))[1] == []

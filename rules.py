@@ -192,6 +192,9 @@ TRUNC_HEAD_STYLE_RE = re.compile(r"<(?:head|style)\b.*$", re.I | re.S)
 TAG_HTML_RE = re.compile(r"<[^>]+>")
 OCR_GLITCH_RE = re.compile(r"\ufffd|[A-Za-zÀ-ÿ][~`¤§¬¦\\|][A-Za-zÀ-ÿ0-9]|[A-Za-zÀ-ÿ]{2,}[@$%+][A-Za-zÀ-ÿ]{2,}|(?<![0-9])[A-Za-zÀ-ÿ]\d[A-Za-zÀ-ÿ]{2,}")
 SHIFTED_GLYPH_RE = re.compile(r"\b[A-Z]{2,}[a-zà-ÿ][A-Z]{2,}\b|[A-Za-zÀ-ÿ]+[\[\]\\·][A-Za-zÀ-ÿ]+")
+# Email and web addresses look like OCR damage ("name@host"), so they are removed first.
+# The lengths are bounded to keep the search fast on long runs without spaces.
+ADDRESS_RE = re.compile(r"(?:https?://|ftp://|www\.)\S+|[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+|\b[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\.(?:com|org|net|edu|gov|uk|fr|de|io)\b(?:/\S*)?", re.I)
 FR_STOP_RE = re.compile(r"\b(le|la|les|des|une|dans|pour|avec|sur|sans|sous|entre|chez|vers|aux|du|au|est|sont|mais|ou|donc|or|ni|car|que|qui|quoi|dont|où|il|elle|ils|elles|nous|vous|je|tu|pas|plus|comme|tout|tous|cette|ces)\b", re.I)
 EN_STOP_RE = re.compile(r"\b(the|of|and|with|from|into|for|about|that|this|have|had|was|were|are|his|her|their|they|she|he|you|not|but|what|which|when|where|who)\b", re.I)
 OPF_DATE_RE = re.compile(r"<dc:date[^>]*>\s*(\d{4})", re.I)
@@ -214,7 +217,7 @@ def _inspect_single_epub(item):
                     raw = HEAD_RE.sub(" ", raw)
                     raw = STYLE_RE.sub(" ", raw)
                     raw = TRUNC_HEAD_STYLE_RE.sub(" ", raw)
-                    clean_h = html.unescape(TAG_HTML_RE.sub(" ", raw))
+                    clean_h = ADDRESS_RE.sub(" ", html.unescape(TAG_HTML_RE.sub(" ", raw)))
                     if idx_h < 3:
                         for m_g in OCR_GLITCH_RE.findall(" ".join(clean_h.split())[:3500]):
                             glitches.append(f"{os.path.basename(h)}: {m_g}")
