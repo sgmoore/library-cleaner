@@ -1,3 +1,4 @@
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 import struct
@@ -750,6 +751,55 @@ def polish_publishers_and_small_covers(db):
                 except Exception:
                     pass
     return pub_upd, cov_upd
+
+def _check_single_xml_archive(item):
+    bid, fmt, path, auths, title = item
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            if "META-INF/container.xml" not in names:
+                return ("bad_xml", bid, auths, f"[{fmt}] {title} (missing container.xml)")
+            c_root = ET.fromstring(z.read("META-INF/container.xml"))
+            rf = next((el.attrib.get("full-path") for el in c_root.iter() if el.tag.endswith("rootfile")), None)
+            if not rf or rf not in names:
+                return ("bad_xml", bid, auths, f"[{fmt}] {title} (missing OPF)")
+            for n in sorted(names):
+                if n.lower().endswith(("html", "htm", "xhtml", "opf", "ncx")):
+                    try:
+                        ET.fromstring(z.read(n))
+                    except ET.ParseError as e:
+                        if "undefined entity" not in str(e):
+                            return ("bad_xml", bid, auths, f"[{fmt}] {title} ({os.path.basename(n)}: {e})")
+    except ET.ParseError as e:
+        return ("bad_xml", bid, auths, f"[{fmt}] {title} (container.xml: {e})")
+    except Exception:
+        pass
+    return None
+
+def check_epub_xml_deep(db, progress_cb=None):
+    tasks = []
+    for bid in db.all_book_ids():
+        fmts = set(db.formats(bid))
+        if not (fmts & {"EPUB", "KEPUB"}): continue
+        title = db.field_for("title", bid) or ""
+        auths = ", ".join(db.field_for("authors", bid) or ())
+        for fmt in ("EPUB", "KEPUB"):
+            if fmt in fmts:
+                fp = db.format_abspath(bid, fmt)
+                if fp and os.path.exists(fp): tasks.append((bid, fmt, fp, auths, title))
+    hits, tot = [], len(tasks)
+    if not tot: return hits
+    ex = ThreadPoolExecutor(max_workers=min(8, max(2, os.cpu_count() or 4)))
+    try:
+        for i, res in enumerate(ex.map(_check_single_xml_archive, tasks), 1):
+            if res: hits.append(res)
+            if progress_cb and (i % 25 == 0 or i == tot):
+                if progress_cb(i, tot) is False:
+                    ex.shutdown(wait=False, cancel_futures=True)
+                    return None
+    finally:
+        ex.shutdown(wait=False)
+    return hits
 
 def check_disk_integrity(db):
     lib_dir = getattr(db, 'library_path', None) or db.backend.library_path

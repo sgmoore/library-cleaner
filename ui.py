@@ -5,7 +5,7 @@ from calibre.constants import config_dir
 from calibre.gui2.actions import InterfaceAction
 from calibre.utils.localization import get_lang
 from calibre_plugins.library_cleaner import LibraryCleanerPlugin
-from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, clean_all_identifiers, polish_publishers_and_small_covers, check_disk_integrity
+from calibre_plugins.library_cleaner.rules import BAD_RE, norm, strip_accents, is_mono_pseudo, clean_title, clean_authors, clean_author_case, find_alien_books, scan_epubs_parallel, find_redundant_mobi, find_series_merges, find_duplicate_series_indices, clean_publishers_and_isbns, clean_library_tags, upgrade_covers_from_epub, clean_comments_and_recycle_asins, clean_all_identifiers, polish_publishers_and_small_covers, check_disk_integrity, check_epub_xml_deep
 from calibre_plugins.library_cleaner.dedup import find_duplicates, find_author_merges
 
 IS_FR = (get_lang() or '').lower().startswith('fr')
@@ -73,6 +73,8 @@ class LibraryCleanerAction(InterfaceAction):
             l1.addWidget(self.chk_cov)
             self.chk_mobi = QCheckBox(tr('Also remove unencrypted redundant MOBI/PRC when EPUB exists', 'Purger aussi les MOBI/PRC non chiffrés redondants si un EPUB existe'))
             l1.addWidget(self.chk_mobi)
+            self.chk_xml = QCheckBox(tr('Deep XML check inside EPUB/KEPUB (slow — catches broken XHTML/OPF)', 'Vérification XML approfondie des EPUB/KEPUB (lent — balises/OPF cassés)'))
+            l1.addWidget(self.chk_xml)
             t_fix = {b: clean_title(db.field_for('title', b)) for b in db.all_book_ids() if clean_title(db.field_for('title', b)) != db.field_for('title', b)}
             a_fix = {b: tuple(clean_author_case(x) for x in clean_authors(db.field_for('authors', b))) for b in db.all_book_ids() if tuple(clean_author_case(x) for x in clean_authors(db.field_for('authors', b))) != db.field_for('authors', b)}
             aliens = find_alien_books(db)
@@ -146,7 +148,7 @@ class LibraryCleanerAction(InterfaceAction):
             add_cat('comments', 'Summaries', 'Résumés', [(b, b_lbl(b), snip(db.field_for('comments', b)), snip(v) if v else tr('(fake summary cleared)', '(faux résumé effacé)')) for b, v in sorted(comm_upd.items())])
             add_cat('mobi', 'Redundant MOBI/PRC', 'MOBI/PRC redondants', [(b, b_lbl(b), ', '.join(fmts), tr('Remove MOBI/PRC (EPUB kept)', 'Supprimer MOBI/PRC (EPUB conservé)')) for b, fmts in sorted(mobi_candidates.items())])
             b_warn, b_info = QBrush(QColor('#e06d06')), QBrush(QColor('#2b7de9'))
-            bad_lbl = {'no_fmt': tr('NO FORMAT', 'SANS FORMAT'), 'fake_mobi': tr('FAKE EPUB: MOBI', 'FAUX EPUB : MOBI'), 'fake_pdf': tr('FAKE EPUB: PDF', 'FAUX EPUB : PDF'), 'bad_zip': tr('CORRUPT EPUB', 'EPUB CORROMPU')}
+            bad_lbl = {'no_fmt': tr('NO FORMAT', 'SANS FORMAT'), 'fake_mobi': tr('FAKE EPUB: MOBI', 'FAUX EPUB : MOBI'), 'fake_pdf': tr('FAKE EPUB: PDF', 'FAUX EPUB : PDF'), 'bad_zip': tr('CORRUPT EPUB', 'EPUB CORROMPU'), 'bad_xml': tr('CORRUPT XML', 'XML CORROMPU')}
             disk_lbl = {'missing_file': tr('MISSING FILE', 'FICHIER MANQUANT'), 'orphan_book': tr('ORPHAN FOLDER', 'DOSSIER ORPHELIN'), 'orphan_author': tr('EMPTY AUTHOR DIR', 'DOSSIER AUTEUR VIDE'), 'untracked_file': tr('UNTRACKED FILE', 'FICHIER NON RÉFÉRENCÉ')}
             alien_lbl = {'alien': tr('NON-BOOK', 'INTRUS'), 'swapped': tr('TITLE/AUTHOR SWAP', 'INVERSION TITRE/AUTEUR'), 'same_ta': tr('AUTHOR = TITLE', 'AUTEUR = TITRE')}
             info_groups = [
@@ -157,9 +159,11 @@ class LibraryCleanerAction(InterfaceAction):
                 ('Series volume conflicts', 'Conflits de tomes', b_info, [(f"{sn} #{', '.join(f'{n:g}' for n in nums)}", f"IDs: {', '.join(map(str, ids))}", tr('Manual review', 'Vérification manuelle'), b_info, "", [[bid for n, bid, _ in items if n == num] for num in nums], None) for sn, nums, items in ser_dups for ids in [sorted(bid for n, bid, _ in items if n in nums)]]),
             ]
             info_rows = sum(len(g[3]) for g in info_groups)
+            bad_node = {'pi': None, 'base': len(bad_books), 'sub': None}
             for le, lf, pbr, grows in info_groups:
-                if not grows: continue
+                if not grows and le != 'Empty books & invalid EPUBs': continue
                 pi = QTreeWidgetItem(tree, [f"{tr(le, lf)} ({len(grows)})", "", ""])
+                if le == 'Empty books & invalid EPUBs': bad_node['pi'] = pi; pi.setHidden(not grows)
                 fi = pi.font(0); fi.setBold(True); pi.setFont(0, fi); pi.setForeground(0, pbr)
                 pi.setFlags(pi.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate); pi.setCheckState(0, Qt.CheckState.Unchecked)
                 kinds = {}  # a sub-heading per type, with its own tick box
@@ -337,6 +341,36 @@ class LibraryCleanerAction(InterfaceAction):
             # Ticking a section emits itemChanged once per row, so refresh once after the last one
             summary_timer = QTimer(dlg); summary_timer.setSingleShot(True); summary_timer.timeout.connect(update_summary)
             tree.itemChanged.connect(lambda *_: summary_timer.start(0)); self.chk_subcoll.toggled.connect(rebuild_tags_for_subcoll); self.chk_init.toggled.connect(rebuild_authors_for_initials); self.chk_cov.toggled.connect(update_summary); self.chk_mobi.toggled.connect(update_summary); update_summary()
+            xml_state = {'data': None}
+            def toggle_xml_check():
+                nonlocal info_rows
+                pi = bad_node['pi']
+                if self.chk_xml.isChecked():
+                    if xml_state['data'] is None:
+                        px = QProgressDialog(tr('Deep XML check inside EPUB/KEPUB...', 'Vérification XML approfondie des EPUB/KEPUB...'), tr('Cancel', 'Annuler'), 0, 100, dlg)
+                        px.setWindowModality(Qt.WindowModality.WindowModal); px.setMinimumDuration(0); px.show(); QApplication.processEvents()
+                        def _cb(cur, tot):
+                            px.setValue(int(cur * 100 / max(1, tot))); QApplication.processEvents()
+                            return not px.wasCanceled()
+                        xml_state['data'] = check_epub_xml_deep(db, _cb); px.close()
+                    if xml_state['data'] is None:
+                        self.chk_xml.blockSignals(True); self.chk_xml.setChecked(False); self.chk_xml.blockSignals(False)
+                        return
+                    hits = xml_state['data']
+                    if hits and bad_node['sub'] is None:
+                        lbl_x = bad_lbl['bad_xml']
+                        sub = bad_node['sub'] = QTreeWidgetItem(pi, [f'{lbl_x} ({len(hits)})', '', '']); sub.setForeground(0, b_warn)
+                        sub.setFlags(sub.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate); sub.setCheckState(0, Qt.CheckState.Unchecked)
+                        for k, bid, astr, t in hits:
+                            ci = QTreeWidgetItem(sub, [f'[{lbl_x}] {b_lbl(bid)}', astr, f"[{tr('Title', 'Titre')}] {t}"])
+                            ci.setData(0, Qt.ItemDataRole.UserRole + 1, [bid]); ci.setFlags(ci.flags() | Qt.ItemFlag.ItemIsUserCheckable); ci.setCheckState(0, Qt.CheckState.Unchecked)
+                            for col in range(3): ci.setForeground(col, b_warn); ci.setToolTip(col, f'{b_lbl(bid)}' + chr(10) + f'{astr} | {t}')
+                        info_rows += len(hits)
+                elif bad_node['sub'] is not None:
+                    info_rows -= bad_node['sub'].childCount(); pi.removeChild(bad_node['sub']); bad_node['sub'] = None
+                tot_b = bad_node['base'] + (bad_node['sub'].childCount() if bad_node['sub'] else 0)
+                pi.setText(0, f"{tr('Empty books & invalid EPUBs', 'Fiches sans format & faux EPUB')} ({tot_b})"); pi.setHidden(tot_b == 0); update_summary()
+            self.chk_xml.toggled.connect(toggle_xml_check)
             def export_dry_run():
                 fn, _ = QFileDialog.getSaveFileName(dlg, tr('Export Dry-Run Report', 'Exporter le rapport Dry-Run'), os.path.expanduser('~/library_cleaner_dry_run.tsv'), 'TSV / Text (*.tsv *.txt)')
                 if not fn: return

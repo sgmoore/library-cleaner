@@ -142,3 +142,48 @@ def test_scan_epubs_detects_shifted_glyphs_and_ocr_case(tmp_path):
     broken, _, _, _ = scan_epubs_parallel(MiniDB({1: ep_shifted, 2: ep_case, 3: ep_css}))
     flagged = {bid for _, bid, _, _, _ in broken}
     assert flagged == {1, 2}
+
+
+def test_check_epub_xml_deep(tmp_path):
+    from rules import check_epub_xml_deep
+    import zipfile
+
+    def make_epub(name, xhtml):
+        ep = tmp_path / name
+        with zipfile.ZipFile(ep, "w") as z:
+            z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>')
+            z.writestr("content.opf", "<package/>")
+            z.writestr("ch1.xhtml", xhtml)
+        return str(ep)
+
+    ep_bad = make_epub("bad.epub", "<html><body><p>Texte</div></body></html>")
+    ep_ent = make_epub("ent.epub", "<html><body><p>Texte&nbsp;valide</p></body></html>")
+    ep_ok = make_epub("ok.epub", "<html><body><p>Texte valide</p></body></html>")
+
+    class MiniDB:
+        def __init__(self, paths): self.paths = paths
+        def all_book_ids(self): return list(self.paths)
+        def formats(self, bid): return ["EPUB"]
+        def format_abspath(self, bid, fmt): return self.paths[bid]
+        def field_for(self, f, bid): return ("Auteur",) if f == "authors" else f"Livre {bid}"
+
+    hits = check_epub_xml_deep(MiniDB({1: ep_bad, 2: ep_ent, 3: ep_ok}))
+    assert [bid for _, bid, _, _ in hits] == [1]
+
+def test_check_epub_xml_deep_cancel(tmp_path):
+    from rules import check_epub_xml_deep
+    import zipfile
+
+    ep = tmp_path / "ok.epub"
+    with zipfile.ZipFile(ep, "w") as z:
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>')
+        z.writestr("content.opf", "<package/>")
+        z.writestr("ch1.xhtml", "<html><body><p>OK</p></body></html>")
+
+    class MiniDB:
+        def all_book_ids(self): return list(range(1, 30))
+        def formats(self, bid): return ["EPUB"]
+        def format_abspath(self, bid, fmt): return str(ep)
+        def field_for(self, f, bid): return ("Auteur",) if f == "authors" else f"Livre {bid}"
+
+    assert check_epub_xml_deep(MiniDB(), progress_cb=lambda cur, tot: False) is None
